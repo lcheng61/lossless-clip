@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lossless Clip — AI-assisted video editing</title>
+<style>
+  :root {
+    --bg:      #0d0d0f;
+    --surface: #161618;
+    --surface2:#1f1f22;
+    --border:  #333338;
+    --text:    #e2e2e5;
+    --muted:   #888890;
+    --accent:  #6b9ec8;
+    --good:    #4caf76;
+    --warn:    #e09a3a;
+    --danger:  #d95f5f;
+    --radius:  8px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+
+  /* ── Layout ── */
+  .app {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 24px 16px 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  /* ── Header ── */
+  header { text-align: center; padding: 8px 0; }
+  header h1 { font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em; }
+  header h1 span { color: var(--accent); }
+  header p  { color: var(--muted); margin-top: 4px; font-size: 0.9rem; }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+
+  /* ── Upload zone ── */
+  #drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 56px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .2s, background .2s;
+    background: var(--surface);
+  }
+  #drop-zone.drag-over { border-color: var(--accent); background: #161e26; }
+  #drop-zone svg { opacity: .4; margin-bottom: 12px; }
+  #drop-zone p { color: var(--muted); }
+  #drop-zone p strong { color: var(--text); }
+  #drop-zone input[type=file] { display: none; }
+  .btn-link {
+    background: none; border: none; color: var(--accent);
+    cursor: pointer; font: inherit; text-decoration: underline;
+  }
+
+  /* ── Buttons ── */
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 16px; border-radius: var(--radius);
+    border: 1px solid transparent;
+    font: inherit; font-size: 13px; font-weight: 500;
+    cursor: pointer; transition: opacity .15s, transform .1s;
+    white-space: nowrap;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+  .btn-primary  { background: var(--accent);  color: #fff; }
+  .btn-success  { background: var(--good);    color: #fff; }
+  .btn-warn     { background: var(--warn);    color: #000; }
+  .btn-danger   { background: var(--danger);  color: #fff; }
+  .btn-ghost    { background: transparent; border-color: var(--border); color: var(--text); }
+
+  /* ── Video preview ── */
+  #preview-section { display: none; }
+  #preview-section video {
+    width: 100%; border-radius: var(--radius);
+    background: #000; max-height: 420px; object-fit: contain;
+  }
+
+  /* ── Analysis controls ── */
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+
+  #keyword-input {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); border-radius: var(--radius);
+    padding: 7px 12px; font: inherit; font-size: 13px;
+    flex: 1; min-width: 160px;
+  }
+  #keyword-input:focus { outline: none; border-color: var(--accent); }
+
+  /* ── Progress bar ── */
+  #progress-wrap { display: none; }
+  #progress-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .progress-bar {
+    height: 8px; background: var(--surface2);
+    border-radius: 4px; overflow: hidden; border: 1px solid var(--border);
+  }
+  .progress-fill {
+    height: 100%; background: var(--accent);
+    border-radius: 4px; transition: width .1s linear;
+    width: 0%;
+  }
+
+  /* ── Timeline ── */
+  #timeline-section { display: none; }
+  #timeline-canvas {
+    width: 100%; height: 60px;
+    border-radius: 6px; cursor: crosshair;
+    display: block;
+  }
+  .timeline-legend {
+    display: flex; gap: 16px; margin-top: 8px; flex-wrap: wrap;
+  }
+  .legend-item {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 11px; color: var(--muted);
+  }
+  .legend-dot {
+    width: 10px; height: 10px; border-radius: 2px;
+  }
+
+  /* ── Segment list ── */
+  #segments-section { display: none; }
+  #segment-list {
+    display: flex; flex-direction: column; gap: 6px;
+    max-height: 320px; overflow-y: auto;
+  }
+  .seg-row {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px 12px;
+    transition: border-color .15s;
+  }
+  .seg-row.removed { border-color: #3d1f1f; background: #1a1212; }
+  .seg-row.kept    { border-color: #1a3328; background: #111a16; }
+  .seg-time { font-size: 12px; color: var(--muted); min-width: 120px; font-variant-numeric: tabular-nums; }
+  .seg-badge {
+    font-size: 11px; font-weight: 600; padding: 2px 7px;
+    border-radius: 4px; text-transform: uppercase; letter-spacing: .04em;
+  }
+  .badge-blur     { background: #1a2a3d; color: #6b9ec8; }
+  .badge-shake    { background: #2d1f0a; color: #e09a3a; }
+  .badge-exposure { background: #2d2800; color: #d4c43a; }
+  .badge-silence  { background: #222224; color: #888890; }
+  .badge-keyword  { background: #3d1010; color: #d95f5f; }
+  .badge-scene    { background: #1a2a1a; color: #4caf76; }
+  .seg-reason { flex: 1; font-size: 12px; color: var(--muted); }
+  .seg-conf   { font-size: 11px; color: var(--muted); min-width: 36px; text-align: right; }
+  .seg-toggle {
+    font-size: 11px; padding: 4px 10px; border-radius: 4px;
+    border: 1px solid var(--border); cursor: pointer; font: inherit;
+    transition: .15s;
+  }
+  .seg-toggle.keep   { background: #1a3328; color: var(--good);   border-color: #2a5040; }
+  .seg-toggle.remove { background: #3d1f1f; color: var(--danger); border-color: #5a2a2a; }
+
+  /* ── Export panel ── */
+  #export-section { display: none; }
+  .export-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 10px;
+  }
+  .export-btn-wrap { display: flex; flex-direction: column; gap: 4px; }
+  .export-btn-wrap .label { font-size: 11px; }
+
+  pre.code-block {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px 14px;
+    font-family: 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
+    font-size: 12px; line-height: 1.6; overflow-x: auto;
+    white-space: pre; color: #c8d0d8; margin-top: 10px;
+  }
+
+  /* ── Toast ── */
+  #toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px 16px;
+    font-size: 13px; opacity: 0; pointer-events: none;
+    transition: opacity .25s; z-index: 100;
+  }
+  #toast.show { opacity: 1; }
+
+  /* ── ffmpeg progress overlay ── */
+  #ffmpeg-progress-wrap { display: none; margin-top: 10px; }
+
+  /* ── Misc ── */
+  .section-title {
+    font-size: 13px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .07em;
+    margin-bottom: 12px;
+  }
+  .divider { border: none; border-top: 1px solid var(--border); margin: 4px 0; }
+  .empty-state { text-align: center; color: var(--muted); padding: 24px; }
+
+  @media (max-width: 540px) {
+    .seg-row { flex-wrap: wrap; }
+    .export-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ── Header ── -->
+  <header>
+    <h1><span>Lossless</span> Clip</h1>
+    <p>AI-assisted lossless video editing — no re-encoding</p>
+  </header>
+
+  <!-- ── Upload ── -->
+  <div id="drop-zone" role="button" tabindex="0" aria-label="Upload video">
+    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+      <polyline points="17 8 12 3 7 8"/>
+      <line x1="12" y1="3" x2="12" y2="15"/>
+    </svg>
+    <p><strong>Drag &amp; drop a video file</strong></p>
+    <p style="margin-top:6px">or <button class="btn-link" id="browse-btn">browse to upload</button></p>
+    <p style="margin-top:10px; font-size:11px;">MP4, MOV, WebM, MKV supported</p>
+    <input type="file" id="file-input" accept="video/*">
+  </div>
+
+  <!-- ── Preview + analyze ── -->
+  <div id="preview-section">
+    <div class="card">
+      <div class="section-title" id="file-name-label">Video</div>
+      <video id="preview-video" controls preload="metadata"></video>
+      <hr class="divider" style="margin: 16px 0;">
+      <div class="row">
+        <div style="flex:1">
+          <div class="label">Keyword filter (optional)</div>
+          <input id="keyword-input" type="text" placeholder="e.g. um, uh, sorry">
+        </div>
+        <button class="btn btn-primary" id="analyze-btn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          Analyze
+        </button>
+      </div>
+      <!-- Progress -->
+      <div id="progress-wrap" style="margin-top:14px;">
+        <div id="progress-label">Starting…</div>
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Timeline ── -->
+  <div id="timeline-section">
+    <div class="card">
+      <div class="section-title">Timeline</div>
+      <canvas id="timeline-canvas" height="60"></canvas>
+      <div class="timeline-legend">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--good)"></div> Keep</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--danger)"></div> Remove</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--warn); width:4px; height:14px; border-radius:1px;"></div> Scene change</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#fff; width:2px; height:14px; border-radius:1px;"></div> Playhead</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Segment list ── -->
+  <div id="segments-section">
+    <div class="card">
+      <div class="section-title">Detected segments <span id="seg-count-badge" style="font-weight:400; color:var(--muted);"></span></div>
+      <div id="segment-list"></div>
+    </div>
+  </div>
+
+  <!-- ── Export ── -->
+  <div id="export-section">
+    <div class="card">
+      <div class="section-title">Export</div>
+      <div class="export-grid">
+        <div class="export-btn-wrap">
+          <div class="label">Cut list</div>
+          <button class="btn btn-primary" id="btn-download-json">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Download cuts.json
+          </button>
+        </div>
+        <div class="export-btn-wrap">
+          <div class="label">FFmpeg CLI</div>
+          <button class="btn btn-ghost" id="btn-copy-ffmpeg">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy ffmpeg command
+          </button>
+        </div>
+        <div class="export-btn-wrap">
+          <div class="label">In-browser (beta)</div>
+          <button class="btn btn-warn" id="btn-browser-export">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Export in browser
+          </button>
+        </div>
+      </div>
+
+      <!-- ffmpeg commands code block -->
+      <pre class="code-block" id="ffmpeg-code-block" style="display:none;"></pre>
+
+      <!-- browser export progress -->
+      <div id="ffmpeg-progress-wrap">
+        <div id="ffmpeg-progress-label" style="font-size:12px; color:var(--muted); margin-bottom:6px;">Loading ffmpeg.wasm…</div>
+        <div class="progress-bar"><div class="progress-fill" id="ffmpeg-progress-fill"></div></div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /.app -->
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+
+// ============================================================
+// State
+// ============================================================
+const state = {
+  videoFile: null,
+  videoEl: null,         // the hidden analysis video
+  previewEl: null,       // the visible preview video
+  duration: 0,
+  segments: [],          // [{start, end, reason, confidence, keep}]
+  sceneBoundaries: [],   // [seconds]
+  analyzing: false,
+};
+
+// ============================================================
+// DOM refs
+// ============================================================
+const dropZone      = document.getElementById('drop-zone');
+const fileInput     = document.getElementById('file-input');
+const browseBtn     = document.getElementById('browse-btn');
+const previewSec    = document.getElementById('preview-section');
+const previewVideo  = document.getElementById('preview-video');
+const fileNameLabel = document.getElementById('file-name-label');
+const analyzeBtn    = document.getElementById('analyze-btn');
+const keywordInput  = document.getElementById('keyword-input');
+const progressWrap  = document.getElementById('progress-wrap');
+const progressLabel = document.getElementById('progress-label');
+const progressFill  = document.getElementById('progress-fill');
+const timelineSec   = document.getElementById('timeline-section');
+const timelineCanvas= document.getElementById('timeline-canvas');
+const segmentsSec   = document.getElementById('segments-section');
+const segmentList   = document.getElementById('segment-list');
+const segCountBadge = document.getElementById('seg-count-badge');
+const exportSec     = document.getElementById('export-section');
+const btnDownloadJson  = document.getElementById('btn-download-json');
+const btnCopyFfmpeg    = document.getElementById('btn-copy-ffmpeg');
+const btnBrowserExport = document.getElementById('btn-browser-export');
+const ffmpegCodeBlock  = document.getElementById('ffmpeg-code-block');
+const ffmpegProgressWrap  = document.getElementById('ffmpeg-progress-wrap');
+const ffmpegProgressLabel = document.getElementById('ffmpeg-progress-label');
+const ffmpegProgressFill  = document.getElementById('ffmpeg-progress-fill');
+const toast         = document.getElementById('toast');
+
+// ============================================================
+// Toast
+// ============================================================
+let toastTimer;
+function showToast(msg, duration = 2500) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), duration);
+}
+
+// ============================================================
+// Upload / drag-drop
+// ============================================================
+browseBtn.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('click', (e) => { if (e.target !== browseBtn) fileInput.click(); });
+dropZone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
+
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('video/')) loadVideo(file);
+  else showToast('Please drop a video file.');
+});
+
+fileInput.addEventListener('change', () => {
+  if (fileInput.files[0]) loadVideo(fileInput.files[0]);
+});
+
+function loadVideo(file) {
+  state.videoFile = file;
+  const url = URL.createObjectURL(file);
+  previewVideo.src = url;
+  previewVideo.load();
+  fileNameLabel.textContent = file.name;
+  previewSec.style.display = 'block';
+  timelineSec.style.display = 'none';
+  segmentsSec.style.display = 'none';
+  exportSec.style.display   = 'none';
+  ffmpegCodeBlock.style.display = 'none';
+  state.segments = [];
+  state.sceneBoundaries = [];
+
+  previewVideo.onloadedmetadata = () => {
+    state.duration = previewVideo.duration;
+  };
+
+  // Track playhead on timeline
+  previewVideo.addEventListener('timeupdate', drawTimeline);
+}
+
+// ============================================================
+// Analysis — frame sampling via hidden <canvas>
+// ============================================================
+analyzeBtn.addEventListener('click', () => {
+  if (!state.videoFile || state.analyzing) return;
+  runAnalysis();
+});
+
+async function runAnalysis() {
+  state.analyzing = true;
+  analyzeBtn.disabled = true;
+  progressWrap.style.display = 'block';
+  timelineSec.style.display = 'none';
+  segmentsSec.style.display = 'none';
+  exportSec.style.display   = 'none';
+  state.segments = [];
+  state.sceneBoundaries = [];
+
+  const duration = state.duration || previewVideo.duration;
+  if (!duration || isNaN(duration)) {
+    showToast('Video metadata not ready. Please wait and try again.');
+    analyzeBtn.disabled = false;
+    state.analyzing = false;
+    progressWrap.style.display = 'none';
+    return;
+  }
+
+  // Create a hidden video for frame sampling (avoid interfering with preview)
+  const vid = document.createElement('video');
+  vid.src = previewVideo.src;
+  vid.muted = true;
+  vid.preload = 'auto';
+  vid.style.display = 'none';
+  document.body.appendChild(vid);
+  state.videoEl = vid;
+
+  await new Promise(res => { vid.onloadeddata = res; vid.load(); });
+
+  const W = 320, H = 180;
+  const cvs = document.createElement('canvas');
+  cvs.width = W; cvs.height = H;
+  const ctx = cvs.getContext('2d');
+
+  const totalFrames = Math.ceil(duration);
+  const rawBlur     = [];  // per-second
+  const rawLum      = [];
+  let prevGrey      = null;
+
+  // ---- Frame sampling loop ----
+  for (let sec = 0; sec < duration; sec++) {
+    setProgress(sec, totalFrames, `Analyzing frame ${sec + 1} of ${totalFrames}…`);
+
+    await seekVideo(vid, Math.min(sec, duration - 0.05));
+    ctx.drawImage(vid, 0, 0, W, H);
+    const imgData = ctx.getImageData(0, 0, W, H);
+    const pix     = imgData.data;
+
+    const grey = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      const r = pix[i * 4], g = pix[i * 4 + 1], b = pix[i * 4 + 2];
+      grey[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    }
+
+    // Blur: Laplacian variance
+    const lap  = new Float32Array(W * H);
+    let   sumL = 0;
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const idx = y * W + x;
+        const v   = grey[idx - W] + grey[idx + W] + grey[idx - 1] + grey[idx + 1] - 4 * grey[idx];
+        lap[idx]  = v;
+        sumL     += v;
+      }
+    }
+    const meanL = sumL / ((W - 2) * (H - 2));
+    let   varL  = 0;
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const d = lap[y * W + x] - meanL;
+        varL   += d * d;
+      }
+    }
+    varL /= ((W - 2) * (H - 2));
+    rawBlur.push(varL);
+
+    // Luminance stats
+    let sumLum = 0;
+    for (let i = 0; i < grey.length; i++) sumLum += grey[i];
+    const meanLum = sumLum / grey.length;
+    rawLum.push(meanLum);
+
+    // Shake: mean abs diff from previous frame
+    if (prevGrey !== null) {
+      let diffSum = 0;
+      for (let i = 0; i < grey.length; i++) diffSum += Math.abs(grey[i] - prevGrey[i]);
+      const meanDiff = diffSum / grey.length;
+      if (meanDiff > 80) {
+        // scene change — not a remove, just a marker
+        state.sceneBoundaries.push(sec);
+      } else if (meanDiff > 30) {
+        pushRawSeg(sec, sec + 1, 'shake', Math.min(1, (meanDiff - 30) / 70));
+      }
+    }
+    prevGrey = grey;
+
+    // Blur flag
+    if (varL < 50) {
+      pushRawSeg(sec, sec + 1, 'blur', Math.min(1, (50 - varL) / 50));
+    }
+
+    // Exposure
+    if (meanLum < 30) {
+      pushRawSeg(sec, sec + 1, 'exposure', Math.min(1, (30 - meanLum) / 30));
+    } else if (meanLum > 220) {
+      pushRawSeg(sec, sec + 1, 'exposure', Math.min(1, (meanLum - 220) / 35));
+    }
+
+    // Yield to browser
+    await new Promise(r => setTimeout(r, 0));
+  }
+
+  // ---- Silence detection via Web Audio ----
+  setProgress(totalFrames, totalFrames, 'Analyzing audio…');
+  try {
+    await detectSilence(vid, duration);
+  } catch (e) {
+    console.warn('Silence detection failed:', e);
+  }
+
+  // ---- Speech / keyword detection ----
+  const keywords = keywordInput.value.trim().split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  if (keywords.length > 0 && 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window) {
+    setProgress(totalFrames, totalFrames, 'Running speech recognition…');
+    try {
+      await detectKeywords(keywords, duration);
+    } catch (e) {
+      console.warn('Speech recognition failed:', e);
+    }
+  }
+
+  // ---- Merge & finalise ----
+  mergeSegments();
+  document.body.removeChild(vid);
+  state.videoEl = null;
+  state.analyzing = false;
+  analyzeBtn.disabled = false;
+  progressWrap.style.display = 'none';
+
+  renderTimeline();
+  renderSegmentList();
+  timelineSec.style.display = 'block';
+  segmentsSec.style.display = 'block';
+  exportSec.style.display   = 'block';
+  buildFfmpegBlock();
+}
+
+// Raw segments accumulator before merging
+const rawSegs = [];
+function pushRawSeg(start, end, reason, confidence) {
+  rawSegs.push({ start, end, reason, confidence });
+}
+
+// ============================================================
+// Silence detection
+// ============================================================
+async function detectSilence(vid, duration) {
+  return new Promise((resolve) => {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) { resolve(); return; }
+
+    const ctx    = new AudioCtx();
+    const src    = ctx.createMediaElementSource(vid);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    src.connect(analyser);
+    // Don't connect to destination — we don't want to play audio
+
+    const bufLen = analyser.fftSize;
+    const timeDom = new Float32Array(bufLen);
+
+    const windowMs  = 100;
+    const minSilenceS = 3;
+    let silenceStart = null;
+    let checkCount   = 0;
+    const totalChecks = Math.ceil(duration * 1000 / windowMs);
+
+    // We'll scrub through at high speed using the already-sought video
+    vid.playbackRate = 16;
+    vid.currentTime = 0;
+    vid.muted = true;
+    vid.play().catch(() => {});
+
+    const intervalId = setInterval(() => {
+      analyser.getFloatTimeDomainData(timeDom);
+      let rms = 0;
+      for (let i = 0; i < timeDom.length; i++) rms += timeDom[i] * timeDom[i];
+      rms = Math.sqrt(rms / timeDom.length);
+
+      const t = vid.currentTime;
+      if (rms < 0.01) {
+        if (silenceStart === null) silenceStart = t;
+      } else {
+        if (silenceStart !== null && t - silenceStart > minSilenceS) {
+          rawSegs.push({ start: silenceStart, end: t, reason: 'silence', confidence: 0.9 });
+        }
+        silenceStart = null;
+      }
+
+      checkCount++;
+      if (vid.ended || vid.currentTime >= duration - 0.1 || checkCount > totalChecks + 50) {
+        clearInterval(intervalId);
+        vid.pause();
+        vid.currentTime = 0;
+        ctx.close().catch(() => {});
+        resolve();
+      }
+    }, windowMs);
+
+    // Timeout fallback
+    setTimeout(() => { clearInterval(intervalId); vid.pause(); ctx.close().catch(() => {}); resolve(); },
+      duration * 1000 / 16 + 3000);
+  });
+}
+
+// ============================================================
+// Keyword detection (Web Speech API)
+// ============================================================
+async function detectKeywords(keywords, duration) {
+  return new Promise((resolve) => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { resolve(); return; }
+
+    const rec = new SR();
+    rec.continuous  = true;
+    rec.interimResults = false;
+    rec.lang = 'en-US';
+
+    rec.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) {
+          const text  = e.results[i][0].transcript.toLowerCase();
+          const words = text.split(/\s+/);
+          const hit   = keywords.some(k => words.includes(k));
+          if (hit) {
+            // SpeechRecognition doesn't give us precise timing in all browsers
+            // We flag the current playback time range as a 1s window
+            const t = state.videoEl ? state.videoEl.currentTime : 0;
+            rawSegs.push({ start: Math.max(0, t - 1), end: t, reason: 'keyword', confidence: 0.75 });
+          }
+        }
+      }
+    };
+    rec.onerror = () => resolve();
+    rec.onend   = () => resolve();
+    rec.start();
+    setTimeout(() => { try { rec.stop(); } catch(e){} resolve(); }, Math.min(duration * 1000, 30000));
+  });
+}
+
+// ============================================================
+// Merge overlapping segments
+// ============================================================
+function mergeSegments() {
+  if (rawSegs.length === 0) {
+    state.segments = [];
+    rawSegs.length = 0;
+    return;
+  }
+
+  // Group by reason then merge overlapping within 0.5s
+  const GAP = 0.5;
+  const sorted = [...rawSegs].sort((a, b) => a.start - b.start || a.reason.localeCompare(b.reason));
+
+  const merged = [];
+  for (const seg of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && seg.reason === last.reason && seg.start - last.end <= GAP) {
+      last.end        = Math.max(last.end, seg.end);
+      last.confidence = Math.max(last.confidence, seg.confidence);
+    } else {
+      merged.push({ ...seg });
+    }
+  }
+
+  // Also merge different-reason segments that fully overlap
+  const finalMerged = [];
+  for (const seg of merged.sort((a, b) => a.start - b.start)) {
+    const last = finalMerged[finalMerged.length - 1];
+    if (last && seg.start < last.end - 0.1 && seg.reason !== last.reason) {
+      // keep both but trim so they don't overlap
+      seg.start = last.end;
+      if (seg.start >= seg.end) continue;
+    }
+    finalMerged.push({ ...seg, keep: false });
+  }
+
+  state.segments = finalMerged;
+  rawSegs.length = 0;
+}
+
+// ============================================================
+// Seek helper
+// ============================================================
+function seekVideo(vid, t) {
+  return new Promise((resolve) => {
+    if (Math.abs(vid.currentTime - t) < 0.03) { resolve(); return; }
+    vid.onseeked = () => { vid.onseeked = null; resolve(); };
+    vid.currentTime = t;
+  });
+}
+
+// ============================================================
+// Progress helpers
+// ============================================================
+function setProgress(current, total, label) {
+  progressLabel.textContent = label;
+  progressFill.style.width  = total > 0 ? `${(current / total) * 100}%` : '0%';
+}
+
+// ============================================================
+// Timeline
+// ============================================================
+function renderTimeline() {
+  const duration = state.duration;
+  if (!duration) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  const W   = timelineCanvas.offsetWidth || timelineCanvas.parentElement.clientWidth;
+  const H   = 60;
+  timelineCanvas.width  = W * dpr;
+  timelineCanvas.height = H * dpr;
+  timelineCanvas.style.width  = W + 'px';
+  timelineCanvas.style.height = H + 'px';
+
+  const ctx = timelineCanvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  drawTimelineFrame(ctx, W, H, duration);
+}
+
+function drawTimelineFrame(ctx, W, H, duration) {
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = '#1f1f22';
+  ctx.fillRect(0, 0, W, H);
+
+  // Keep segments = green (whole bar = green by default, then paint red over removed)
+  ctx.fillStyle = '#4caf76';
+  ctx.fillRect(0, 0, W, H);
+
+  // Removed segments
+  for (const seg of state.segments) {
+    if (!seg.keep) {
+      const x  = (seg.start / duration) * W;
+      const w  = ((seg.end - seg.start) / duration) * W;
+      ctx.fillStyle = '#d95f5f';
+      ctx.fillRect(x, 0, Math.max(w, 2), H);
+    }
+  }
+
+  // Scene boundaries
+  for (const t of state.sceneBoundaries) {
+    const x = (t / duration) * W;
+    ctx.fillStyle = '#e09a3a';
+    ctx.fillRect(x - 1, 0, 2, H);
+  }
+
+  // Playhead
+  if (previewVideo.src) {
+    const pt = previewVideo.currentTime;
+    const px = (pt / duration) * W;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(px - 1, 0, 2, H);
+  }
+
+  // Tick marks every 10s
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  for (let t = 10; t < duration; t += 10) {
+    const x = (t / duration) * W;
+    ctx.fillRect(x, 0, 1, H);
+  }
+}
+
+function drawTimeline() {
+  const duration = state.duration;
+  if (!duration || timelineSec.style.display === 'none') return;
+  const W   = timelineCanvas.offsetWidth;
+  const H   = 60;
+  const dpr = window.devicePixelRatio || 1;
+  const ctx = timelineCanvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawTimelineFrame(ctx, W, H, duration);
+}
+
+// Timeline click / drag
+let isDraggingTimeline = false;
+timelineCanvas.addEventListener('mousedown', (e) => { isDraggingTimeline = true; seekFromTimeline(e); });
+document.addEventListener('mousemove', (e) => { if (isDraggingTimeline) seekFromTimeline(e); });
+document.addEventListener('mouseup', () => { isDraggingTimeline = false; });
+
+timelineCanvas.addEventListener('click', (e) => { handleTimelineClick(e); });
+
+function getTimelineT(e) {
+  const rect = timelineCanvas.getBoundingClientRect();
+  const x    = e.clientX - rect.left;
+  return (x / rect.width) * state.duration;
+}
+
+function seekFromTimeline(e) {
+  const t = Math.max(0, Math.min(state.duration, getTimelineT(e)));
+  previewVideo.currentTime = t;
+}
+
+function handleTimelineClick(e) {
+  const t = getTimelineT(e);
+  // find segment at t
+  for (const seg of state.segments) {
+    if (t >= seg.start && t <= seg.end) {
+      seg.keep = !seg.keep;
+      drawTimeline();
+      renderSegmentList();
+      buildFfmpegBlock();
+      return;
+    }
+  }
+  // no segment — still seek
+  seekFromTimeline(e);
+}
+
+// ============================================================
+// Segment list
+// ============================================================
+function formatTime(s) {
+  const m  = Math.floor(s / 60);
+  const ss = s % 60;
+  return `${m}:${ss.toFixed(2).padStart(5, '0')}`;
+}
+
+function renderSegmentList() {
+  const count = state.segments.length;
+  segCountBadge.textContent = count === 0 ? '' : `(${count})`;
+
+  if (count === 0) {
+    segmentList.innerHTML = '<div class="empty-state">No problematic segments detected — video looks clean!</div>';
+    return;
+  }
+
+  segmentList.innerHTML = '';
+  for (let i = 0; i < state.segments.length; i++) {
+    const seg  = state.segments[i];
+    const row  = document.createElement('div');
+    row.className = `seg-row ${seg.keep ? 'kept' : 'removed'}`;
+    row.dataset.index = i;
+
+    const badge = `<span class="seg-badge badge-${seg.reason}">${seg.reason}</span>`;
+    const conf  = `${Math.round(seg.confidence * 100)}%`;
+    const label = seg.keep ? 'Keep' : 'Remove';
+    const cls   = seg.keep ? 'keep' : 'remove';
+
+    row.innerHTML = `
+      <span class="seg-time">${formatTime(seg.start)} – ${formatTime(seg.end)}</span>
+      ${badge}
+      <span class="seg-reason">${reasonLabel(seg.reason)}</span>
+      <span class="seg-conf">${conf}</span>
+      <button class="seg-toggle ${cls}" data-idx="${i}">${label}</button>
+    `;
+    segmentList.appendChild(row);
+  }
+
+  // Toggle buttons
+  segmentList.querySelectorAll('.seg-toggle').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.idx, 10);
+      state.segments[idx].keep = !state.segments[idx].keep;
+      renderSegmentList();
+      drawTimeline();
+      buildFfmpegBlock();
+    });
+  });
+}
+
+function reasonLabel(reason) {
+  const map = {
+    blur:     'Blurry frame detected',
+    shake:    'Camera shake / motion blur',
+    exposure: 'Poor exposure (over/under)',
+    silence:  'Dead air / silence > 3s',
+    keyword:  'Flagged keyword detected',
+    scene:    'Scene boundary',
+  };
+  return map[reason] || reason;
+}
+
+// ============================================================
+// Build keep list
+// ============================================================
+function buildKeepList() {
+  const duration = state.duration;
+  if (!duration) return [];
+
+  // All removed ranges
+  const removed = state.segments
+    .filter(s => !s.keep)
+    .map(s => [s.start, s.end])
+    .sort((a, b) => a[0] - b[0]);
+
+  // Invert to get keep ranges
+  const keep = [];
+  let cursor  = 0;
+  for (const [rs, re] of removed) {
+    if (cursor < rs) keep.push({ start: round2(cursor), end: round2(rs) });
+    cursor = Math.max(cursor, re);
+  }
+  if (cursor < duration) keep.push({ start: round2(cursor), end: round2(duration) });
+
+  return keep;
+}
+
+function round2(n) { return Math.round(n * 100) / 100; }
+
+// ============================================================
+// Export: download cuts.json
+// ============================================================
+btnDownloadJson.addEventListener('click', () => {
+  const keep    = buildKeepList();
+  const removed = state.segments.filter(s => !s.keep).map(s => ({
+    start: round2(s.start), end: round2(s.end),
+    reason: s.reason, confidence: round2(s.confidence),
+  }));
+  const data = {
+    source_duration: round2(state.duration),
+    generated_at:    new Date().toISOString(),
+    keep,
+    removed,
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = 'cuts.json'; a.click();
+  URL.revokeObjectURL(url);
+  showToast('cuts.json downloaded!');
+});
+
+// ============================================================
+// Export: copy ffmpeg command
+// ============================================================
+btnCopyFfmpeg.addEventListener('click', () => {
+  const text = `python3 clip.py input.mp4 cuts.json --out output.mp4`;
+  navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard!'));
+});
+
+function buildFfmpegBlock() {
+  const keep = buildKeepList();
+  if (keep.length === 0) {
+    ffmpegCodeBlock.style.display = 'none';
+    return;
+  }
+
+  const lines = ['# Cut segments (run python3 clip.py for automatic handling)', ''];
+  keep.forEach((seg, i) => {
+    lines.push(`# Segment ${i + 1}: ${seg.start}s – ${seg.end}s`);
+    lines.push(`ffmpeg -y -ss ${seg.start} -to ${seg.end} -i input.mp4 -c copy seg${i}.mp4`);
+  });
+
+  lines.push('');
+  lines.push('# Concat list');
+  keep.forEach((_, i) => lines.push(`echo "file 'seg${i}.mp4'" >> list.txt`));
+  lines.push('');
+  lines.push('# Join');
+  lines.push('ffmpeg -y -f concat -safe 0 -i list.txt -c copy output.mp4');
+
+  ffmpegCodeBlock.textContent = lines.join('\n');
+  ffmpegCodeBlock.style.display = 'block';
+}
+
+// ============================================================
+// Export: in-browser ffmpeg.wasm
+// ============================================================
+btnBrowserExport.addEventListener('click', async () => {
+  const keep = buildKeepList();
+  if (keep.length === 0) { showToast('No keep segments to export.'); return; }
+  if (!state.videoFile)  { showToast('No video loaded.'); return; }
+
+  btnBrowserExport.disabled = true;
+  ffmpegProgressWrap.style.display = 'block';
+  ffmpegProgressLabel.textContent  = 'Loading ffmpeg.wasm…';
+  ffmpegProgressFill.style.width   = '5%';
+
+  try {
+    // Lazy-load ffmpeg.wasm
+    if (!window._ffmpegLoaded) {
+      await loadScript('https://unpkg.com/@ffmpeg/ffmpeg@0.12.6/dist/umd/ffmpeg.js');
+      window._ffmpegLoaded = true;
+    }
+
+    const { FFmpeg } = window.FFmpeg || FFmpegLib; // UMD exposes FFmpegLib or FFmpeg
+    const { fetchFile } = window.FFmpegUtil || {};
+
+    const ff = new FFmpeg();
+    ff.on('progress', ({ progress }) => {
+      ffmpegProgressFill.style.width  = `${Math.round(progress * 100)}%`;
+      ffmpegProgressLabel.textContent = `Processing… ${Math.round(progress * 100)}%`;
+    });
+    ff.on('log', ({ message }) => console.log('[ffmpeg.wasm]', message));
+
+    ffmpegProgressLabel.textContent = 'Loading ffmpeg core…';
+    ffmpegProgressFill.style.width  = '15%';
+
+    await ff.load({
+      coreURL:   'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
+      wasmURL:   'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm',
+    });
+
+    ffmpegProgressLabel.textContent = 'Writing input file…';
+    ffmpegProgressFill.style.width  = '30%';
+
+    const inputName = state.videoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const inputData = await state.videoFile.arrayBuffer();
+    await ff.writeFile(inputName, new Uint8Array(inputData));
+
+    // Cut each segment
+    const segFiles = [];
+    for (let i = 0; i < keep.length; i++) {
+      const { start, end } = keep[i];
+      const segName = `seg${i}.mp4`;
+      ffmpegProgressLabel.textContent = `Cutting segment ${i + 1} of ${keep.length}…`;
+      await ff.exec(['-y', '-ss', String(start), '-to', String(end), '-i', inputName, '-c', 'copy', segName]);
+      segFiles.push(segName);
+    }
+
+    // Write concat list
+    const concatContent = segFiles.map(f => `file '${f}'`).join('\n');
+    await ff.writeFile('list.txt', concatContent);
+
+    // Concat
+    ffmpegProgressLabel.textContent = 'Concatenating…';
+    await ff.exec(['-y', '-f', 'concat', '-safe', '0', '-i', 'list.txt', '-c', 'copy', 'output.mp4']);
+
+    ffmpegProgressLabel.textContent = 'Reading output…';
+    ffmpegProgressFill.style.width  = '95%';
+
+    const outData = await ff.readFile('output.mp4');
+    const blob    = new Blob([outData.buffer], { type: 'video/mp4' });
+    const url     = URL.createObjectURL(blob);
+    const a       = document.createElement('a');
+    a.href = url; a.download = 'output.mp4'; a.click();
+    URL.revokeObjectURL(url);
+
+    ffmpegProgressFill.style.width  = '100%';
+    ffmpegProgressLabel.textContent = 'Done! output.mp4 downloaded.';
+    showToast('Export complete!');
+
+  } catch (err) {
+    console.error('ffmpeg.wasm error:', err);
+    ffmpegProgressLabel.textContent = `Error: ${err.message}`;
+    showToast('ffmpeg.wasm export failed — check console.', 4000);
+  } finally {
+    btnBrowserExport.disabled = false;
+  }
+});
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s    = document.createElement('script');
+    s.src      = src;
+    s.onload   = resolve;
+    s.onerror  = () => reject(new Error(`Failed to load ${src}`));
+    document.head.appendChild(s);
+  });
+}
+
+// ============================================================
+// Resize: redraw timeline on window resize
+// ============================================================
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (state.segments.length > 0) renderTimeline();
+  }, 150);
+});
+</script>
+</body>
+</html>

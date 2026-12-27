@@ -1,0 +1,11 @@
+{
+  "source_duration": 8.6,
+  "generated_at": "2026-12-26T00:00:00Z",
+  "keep": [
+    {"start": 0.0, "end": 3.5},
+    {"start": 5.2, "end": 8.6}
+  ],
+  "removed": [
+    {"start": 3.5, "end": 5.2, "reason": "blur", "confidence": 0.82}
+  ]
+}
