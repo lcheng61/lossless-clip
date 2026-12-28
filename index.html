@@ -58,15 +58,17 @@
   #drop-zone {
     border: 2px dashed var(--border);
     border-radius: var(--radius);
-    padding: 56px 24px;
-    text-align: center;
+    padding: 16px 20px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
     cursor: pointer;
     transition: border-color .2s, background .2s;
     background: var(--surface);
   }
   #drop-zone.drag-over { border-color: var(--accent); background: #161e26; }
-  #drop-zone svg { opacity: .4; margin-bottom: 12px; }
-  #drop-zone p { color: var(--muted); }
+  #drop-zone svg { opacity: .5; flex-shrink: 0; }
+  #drop-zone p { color: var(--muted); margin: 0; }
   #drop-zone p strong { color: var(--text); }
   #drop-zone input[type=file] { display: none; }
   .btn-link {
@@ -232,14 +234,15 @@
 
   <!-- ── Upload ── -->
   <div id="drop-zone" role="button" tabindex="0" aria-label="Open a local video">
-    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
       <polyline points="17 8 12 3 7 8"/>
       <line x1="12" y1="3" x2="12" y2="15"/>
     </svg>
-    <p><strong>Drop a video file here</strong></p>
-    <p style="margin-top:6px">or <button class="btn-link" id="browse-btn">browse to open</button></p>
-    <p style="margin-top:10px; font-size:11px;">MP4, MOV, WebM, MKV supported</p>
+    <div>
+      <p><strong>Drop a video here</strong> or <button class="btn-link" id="browse-btn">browse to open</button></p>
+      <p style="font-size:11px;margin-top:2px">MP4, MOV, WebM, MKV · stays on your device</p>
+    </div>
     <input type="file" id="file-input" accept="video/*">
   </div>
 
@@ -270,13 +273,18 @@
   <!-- ── Timeline ── -->
   <div id="timeline-section">
     <div class="card">
-      <div class="section-title">Timeline</div>
+      <div class="section-title">Timeline
+        <span style="font-weight:400;font-size:12px;color:var(--muted);margin-left:8px">Click segment to toggle keep/remove · drag to scrub</span>
+      </div>
       <canvas id="timeline-canvas" height="60"></canvas>
-      <div class="timeline-legend">
-        <div class="legend-item"><div class="legend-dot" style="background:var(--good)"></div> Keep</div>
-        <div class="legend-item"><div class="legend-dot" style="background:var(--danger)"></div> Remove</div>
-        <div class="legend-item"><div class="legend-dot" style="background:var(--warn); width:4px; height:14px; border-radius:1px;"></div> Scene change</div>
-        <div class="legend-item"><div class="legend-dot" style="background:#fff; width:2px; height:14px; border-radius:1px;"></div> Playhead</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:8px">
+        <div class="timeline-legend">
+          <div class="legend-item"><div class="legend-dot" style="background:var(--good)"></div> Keep</div>
+          <div class="legend-item"><div class="legend-dot" style="background:var(--danger)"></div> Remove</div>
+          <div class="legend-item"><div class="legend-dot" style="background:var(--warn); width:4px; height:14px; border-radius:1px;"></div> Scene change</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#fff; width:2px; height:14px; border-radius:1px;"></div> Playhead</div>
+        </div>
+        <button class="btn btn-ghost" id="btn-cut-here" style="font-size:12px;padding:5px 12px">✂ Cut here</button>
       </div>
     </div>
   </div>
@@ -309,22 +317,19 @@
           </button>
         </div>
         <div class="export-btn-wrap">
-          <div class="label">In-browser (beta)</div>
-          <button class="btn btn-warn" id="btn-browser-export">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-            Export in browser
-          </button>
+          <div class="label">In-browser export</div>
+          <div style="font-size:11px;color:var(--muted);line-height:1.5;padding-top:4px">
+            Requires a local server.<br>
+            Use the CLI instead:<br>
+            <code style="color:var(--accent)">python3 clip.py input.mp4 cuts.json</code>
+          </div>
         </div>
       </div>
 
       <!-- ffmpeg commands code block -->
       <pre class="code-block" id="ffmpeg-code-block" style="display:none;"></pre>
 
-      <!-- browser export progress -->
-      <div id="ffmpeg-progress-wrap">
-        <div id="ffmpeg-progress-label" style="font-size:12px; color:var(--muted); margin-bottom:6px;">Loading ffmpeg.wasm…</div>
-        <div class="progress-bar"><div class="progress-fill" id="ffmpeg-progress-fill"></div></div>
-      </div>
+
     </div>
   </div>
 
@@ -370,11 +375,7 @@ const segCountBadge = document.getElementById('seg-count-badge');
 const exportSec     = document.getElementById('export-section');
 const btnDownloadJson  = document.getElementById('btn-download-json');
 const btnCopyFfmpeg    = document.getElementById('btn-copy-ffmpeg');
-const btnBrowserExport = document.getElementById('btn-browser-export');
 const ffmpegCodeBlock  = document.getElementById('ffmpeg-code-block');
-const ffmpegProgressWrap  = document.getElementById('ffmpeg-progress-wrap');
-const ffmpegProgressLabel = document.getElementById('ffmpeg-progress-label');
-const ffmpegProgressFill  = document.getElementById('ffmpeg-progress-fill');
 const toast         = document.getElementById('toast');
 
 // ============================================================
@@ -425,6 +426,14 @@ function loadVideo(file) {
 
   previewVideo.onloadedmetadata = () => {
     state.duration = previewVideo.duration;
+    // Show timeline immediately with the whole clip as one keep segment
+    if (!state.segments.length) {
+      state.segments = [{ start: 0, end: state.duration, reason: 'full', confidence: 1, keep: true }];
+    }
+    renderTimeline();
+    timelineSec.style.display = 'block';
+    exportSec.style.display   = 'block';
+    buildFfmpegBlock();
   };
 
   // Track playhead on timeline
@@ -860,6 +869,28 @@ function handleTimelineClick(e) {
   seekFromTimeline(e);
 }
 
+// ✂ Cut here — split segment at current playhead
+document.addEventListener('DOMContentLoaded', () => {
+  const cutBtn = document.getElementById('btn-cut-here');
+  if (cutBtn) {
+    cutBtn.addEventListener('click', () => {
+      const t = previewVideo.currentTime;
+      const dur = state.duration;
+      if (!dur || t <= 0 || t >= dur) { showToast('Seek to the point you want to cut first.'); return; }
+      const idx = state.segments.findIndex(s => t > s.start && t < s.end);
+      if (idx === -1) { showToast('No segment at the current playhead position.'); return; }
+      const seg = state.segments[idx];
+      const left  = { start: seg.start, end: t,       reason: seg.reason, confidence: seg.confidence, keep: seg.keep };
+      const right = { start: t,         end: seg.end, reason: seg.reason, confidence: seg.confidence, keep: seg.keep };
+      state.segments.splice(idx, 1, left, right);
+      renderTimeline();
+      renderSegmentList();
+      buildFfmpegBlock();
+      showToast('Cut added at ' + t.toFixed(2) + 's');
+    });
+  }
+});
+
 // ============================================================
 // Segment list
 // ============================================================
@@ -1009,98 +1040,8 @@ function buildFfmpegBlock() {
 // ============================================================
 // Export: in-browser ffmpeg.wasm
 // ============================================================
-btnBrowserExport.addEventListener('click', async () => {
-  const keep = buildKeepList();
-  if (keep.length === 0) { showToast('No keep segments to export.'); return; }
-  if (!state.videoFile)  { showToast('No video loaded.'); return; }
 
-  btnBrowserExport.disabled = true;
-  ffmpegProgressWrap.style.display = 'block';
-  ffmpegProgressLabel.textContent  = 'Loading ffmpeg.wasm…';
-  ffmpegProgressFill.style.width   = '5%';
 
-  try {
-    // Lazy-load ffmpeg.wasm
-    if (!window._ffmpegLoaded) {
-      await loadScript('https://unpkg.com/@ffmpeg/ffmpeg@0.12.6/dist/umd/ffmpeg.js');
-      window._ffmpegLoaded = true;
-    }
-
-    const { FFmpeg } = window.FFmpeg || FFmpegLib; // UMD exposes FFmpegLib or FFmpeg
-    const { fetchFile } = window.FFmpegUtil || {};
-
-    const ff = new FFmpeg();
-    ff.on('progress', ({ progress }) => {
-      ffmpegProgressFill.style.width  = `${Math.round(progress * 100)}%`;
-      ffmpegProgressLabel.textContent = `Processing… ${Math.round(progress * 100)}%`;
-    });
-    ff.on('log', ({ message }) => console.log('[ffmpeg.wasm]', message));
-
-    ffmpegProgressLabel.textContent = 'Loading ffmpeg core…';
-    ffmpegProgressFill.style.width  = '15%';
-
-    await ff.load({
-      coreURL:   'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
-      wasmURL:   'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm',
-    });
-
-    ffmpegProgressLabel.textContent = 'Writing input file…';
-    ffmpegProgressFill.style.width  = '30%';
-
-    const inputName = state.videoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const inputData = await state.videoFile.arrayBuffer();
-    await ff.writeFile(inputName, new Uint8Array(inputData));
-
-    // Cut each segment
-    const segFiles = [];
-    for (let i = 0; i < keep.length; i++) {
-      const { start, end } = keep[i];
-      const segName = `seg${i}.mp4`;
-      ffmpegProgressLabel.textContent = `Cutting segment ${i + 1} of ${keep.length}…`;
-      await ff.exec(['-y', '-ss', String(start), '-to', String(end), '-i', inputName, '-c', 'copy', segName]);
-      segFiles.push(segName);
-    }
-
-    // Write concat list
-    const concatContent = segFiles.map(f => `file '${f}'`).join('\n');
-    await ff.writeFile('list.txt', concatContent);
-
-    // Concat
-    ffmpegProgressLabel.textContent = 'Concatenating…';
-    await ff.exec(['-y', '-f', 'concat', '-safe', '0', '-i', 'list.txt', '-c', 'copy', 'output.mp4']);
-
-    ffmpegProgressLabel.textContent = 'Reading output…';
-    ffmpegProgressFill.style.width  = '95%';
-
-    const outData = await ff.readFile('output.mp4');
-    const blob    = new Blob([outData.buffer], { type: 'video/mp4' });
-    const url     = URL.createObjectURL(blob);
-    const a       = document.createElement('a');
-    a.href = url; a.download = 'output.mp4'; a.click();
-    URL.revokeObjectURL(url);
-
-    ffmpegProgressFill.style.width  = '100%';
-    ffmpegProgressLabel.textContent = 'Done! output.mp4 downloaded.';
-    showToast('Export complete!');
-
-  } catch (err) {
-    console.error('ffmpeg.wasm error:', err);
-    ffmpegProgressLabel.textContent = `Error: ${err.message}`;
-    showToast('ffmpeg.wasm export failed — check console.', 4000);
-  } finally {
-    btnBrowserExport.disabled = false;
-  }
-});
-
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const s    = document.createElement('script');
-    s.src      = src;
-    s.onload   = resolve;
-    s.onerror  = () => reject(new Error(`Failed to load ${src}`));
-    document.head.appendChild(s);
-  });
-}
 
 // ============================================================
 // Resize: redraw timeline on window resize
