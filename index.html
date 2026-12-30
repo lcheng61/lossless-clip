@@ -274,6 +274,8 @@
           <div class="legend-item"><div class="legend-dot" style="background:var(--warn); width:4px; height:14px; border-radius:1px;"></div> Scene change</div>
           <div class="legend-item"><div class="legend-dot" style="background:#fff; width:2px; height:14px; border-radius:1px;"></div> Playhead</div>
         </div>
+        <button id="key-toggle" class="btn btn-ghost" aria-pressed="false">Show I-frames</button>
+        <span id="key-status" role="status" class="label"></span>
         <button class="btn btn-ghost" id="btn-cut-here" style="font-size:12px;padding:5px 12px">✂ Cut here</button>
       </div>
     </div>
@@ -307,12 +309,8 @@
           </button>
         </div>
         <div class="export-btn-wrap">
-          <div class="label">In-browser export</div>
-          <div style="font-size:11px;color:var(--muted);line-height:1.5;padding-top:4px">
-            Requires a local server.<br>
-            Use the CLI instead:<br>
-            <code style="color:var(--accent)">python3 clip.py input.mp4 cuts.json</code>
-          </div>
+          <label><input type="checkbox" id="smart-cut"> Smart Cut</label>
+          <div class="label">Frame-accurate MP4. Re-encodes boundary frames and audio. Requires updated clip.py.</div>
         </div>
       </div>
 
@@ -327,6 +325,7 @@
 
 <div id="toast"></div>
 
+<script src="keyframes.js"></script>
 <script src="quality-model.js"></script>
 <script src="quality.js"></script>
 <script>
@@ -403,6 +402,39 @@ fileInput.addEventListener('change', () => {
   if (fileInput.files[0]) loadVideo(fileInput.files[0]);
 });
 
+const keyToggle = document.getElementById('key-toggle');
+const keyStatus = document.getElementById('key-status');
+let keyTimes = null;
+function showKeys(show) {
+  keyToggle.setAttribute('aria-pressed', String(show));
+  keyToggle.textContent = show ? 'Hide I-frames' : 'Show I-frames';
+  keyStatus.textContent = show ? `Blue ticks · ${keyTimes.length} seekable keyframes` : '';
+}
+
+keyToggle.addEventListener('click', async () => {
+  const file = state.videoFile;
+  if (!keyTimes) {
+    keyToggle.disabled = true;
+    keyStatus.textContent = 'Reading keyframes…';
+    try {
+      const times = await syncTimes(file);
+      if (file !== state.videoFile) return;
+      keyTimes = times.filter(t => t < state.duration);
+      if (!keyTimes.length) throw new Error('No sync samples');
+    } catch {
+      if (file === state.videoFile) {
+        keyTimes = null;
+        keyStatus.textContent = 'Markers unavailable. Use a non-fragmented MP4 or MOV.';
+      }
+      return;
+    } finally {
+      if (file === state.videoFile) keyToggle.disabled = false;
+    }
+  }
+  showKeys(keyToggle.getAttribute('aria-pressed') !== 'true');
+  drawTimeline();
+});
+
 function loadVideo(file) {
   if (state.analyzing) {
     showToast('Wait for analysis to finish before opening another video.');
@@ -415,6 +447,9 @@ function loadVideo(file) {
     analysisStatus.textContent = 'Cannot open this video. Try an H.264 MP4.';
   };
   state.duration = 0;
+  keyTimes = null;
+  keyToggle.disabled = false;
+  showKeys(false);
   state.videoFile = file;
   const url = URL.createObjectURL(file);
   previewVideo.src = url;
@@ -806,6 +841,16 @@ function drawTimelineFrame(ctx, W, H, duration) {
     ctx.fillRect(x - 1, 0, 2, H);
   }
 
+  if (keyTimes && keyToggle.getAttribute('aria-pressed') === 'true') {
+    ctx.fillStyle = '#073bb0';
+    let last = -1;
+    for (const t of keyTimes) {
+      const x = Math.floor(t / duration * W);
+      if (x !== last) ctx.fillRect(x, 0, 3, 18);
+      last = x;
+    }
+  }
+
   // Playhead
   if (previewVideo.src) {
     const pt = previewVideo.currentTime;
@@ -970,6 +1015,12 @@ function reasonLabel(reason) {
 // ============================================================
 // Build keep list
 // ============================================================
+const smartCut = document.getElementById('smart-cut');
+smartCut.addEventListener('change', buildFfmpegBlock);
+function cutTime(t) { return smartCut.checked ? Number(t.toFixed(8)) : round2(t); }
+function exportCommand() {
+  return 'python3 clip.py input.mp4 cuts.json --out output.mp4' + (smartCut.checked ? ' --smart-cut' : '');
+}
 function buildKeepList() {
   const duration = state.duration;
   if (!duration) return [];
@@ -984,10 +1035,10 @@ function buildKeepList() {
   const keep = [];
   let cursor  = 0;
   for (const [rs, re] of removed) {
-    if (cursor < rs) keep.push({ start: round2(cursor), end: round2(rs) });
+    if (cursor < rs) keep.push({ start: cutTime(cursor), end: cutTime(rs) });
     cursor = Math.max(cursor, re);
   }
-  if (cursor < duration) keep.push({ start: round2(cursor), end: round2(duration) });
+  if (cursor < duration) keep.push({ start: cutTime(cursor), end: cutTime(duration) });
 
   return keep;
 }
@@ -1008,6 +1059,7 @@ btnDownloadJson.addEventListener('click', () => {
     return;
   }
   const data = {
+    ...(smartCut.checked ? {export_mode: 'smart'} : {}),
     source_duration: round2(state.duration),
     generated_at:    new Date().toISOString(),
     keep,
@@ -1025,7 +1077,7 @@ btnDownloadJson.addEventListener('click', () => {
 // Export: copy ffmpeg command
 // ============================================================
 btnCopyFfmpeg.addEventListener('click', () => {
-  const text = `python3 clip.py input.mp4 cuts.json --out output.mp4`;
+  const text = exportCommand();
   navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard!'));
 });
 
@@ -1036,6 +1088,11 @@ function buildFfmpegBlock() {
     return;
   }
 
+  if (smartCut.checked) {
+    ffmpegCodeBlock.textContent = exportCommand();
+    ffmpegCodeBlock.style.display = 'block';
+    return;
+  }
   const lines = ['# Cut segments (run python3 clip.py for automatic handling)', ''];
   keep.forEach((seg, i) => {
     lines.push(`# Segment ${i + 1}: ${seg.start}s – ${seg.end}s`);

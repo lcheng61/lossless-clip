@@ -2,7 +2,7 @@
 
 **Lossless Clip** is a browser-first, AI-assisted video editing tool that detects blurry, shaky, silent, and poorly-exposed segments in your footage and lets you export a lossless cut — no re-encoding, no quality loss.
 
-Upload a video in the browser UI, click **Analyze**, review the AI-flagged segments on the interactive timeline, then download a `cuts.json` file and run the included Python CLI to produce your final cut. Everything is open-source and runs entirely on your machine.
+Open a video in the browser UI, click **Analyze**, review the AI-flagged segments on the interactive timeline, then download a `cuts.json` file and run the included Python CLI to produce your final cut. Everything is open-source and runs entirely on your machine.
 
 ---
 
@@ -10,16 +10,31 @@ Upload a video in the browser UI, click **Analyze**, review the AI-flagged segme
 
 1. Open **https://lcheng61.github.io/lossless-clip/**
 2. Drag and drop (or browse to) a video file — MP4, MOV, WebM, or MKV
-3. Optionally enter comma-separated **keywords** to flag by speech (e.g. `um, uh, sorry`)
-4. Click **Analyze** — a progress bar shows frame-by-frame analysis
+3. Drag on the timeline to scrub and select **Cut here** to split a segment.
+4. Choose **Analyze** for standard checks or **Deep Analyze** to add local neural checks for blur and noise. Either scan replaces manual edits on success and samples one frame per second.
 5. Review the **Timeline** (green = keep, red = remove) and **Segment list**
 6. Click any segment to toggle keep / remove
 7. When happy with the selection, choose an export option:
    - **Download cuts.json** — save the cut list for the CLI
    - **Copy ffmpeg command** — copy the one-liner to your clipboard
-   - **Export in browser (beta)** — lossless cut runs in-browser via ffmpeg.wasm
 
 ---
+
+### I-frame markers
+
+Click **Show I-frames** to display blue ticks at the video track’s seekable sync samples. Click **Hide I-frames** to remove the overlay without changing your edits. Ticks can overlap on long clips. The local reader supports ordinary non-fragmented MP4/MOV files with simple edit lists. An intra-coded picture that is not marked as a random access point does not get a tick.
+
+### Smart Cut
+
+Select **Smart Cut** before downloading the cut list, then use the updated `clip.py`. Alternatively, run this command on an existing cut list.
+
+```bash
+python3 clip.py input.mp4 cuts.json --smart-cut --out output.mp4
+```
+
+Smart Cut rounds both endpoints to the nearest frame. It copies complete GOPs, encodes partial GOPs at CRF 16, and trims and re-encodes audio to AAC. Short selections can require encoding every frame. The CLI checks decoded frame timestamps and count before replacing the output. Allow temporary disk space for the selected video and the final MP4. The default mode remains stream copy unless the cut list contains `"export_mode": "smart"` or the CLI flag is set.
+
+Use a single constant-rate, closed-GOP H.264 or HEVC video track with 8- or 10-bit 4:2:0 pixels, no rotation and at most one audio track. Tracks must start at zero. FFmpeg needs the corresponding libx264 or libx265 encoder. Smart Cut outputs MP4 and EDL, omits auxiliary tracks and does not support `--keep-segments`. Camera metadata and HDR metadata may be lost. Check playback in your target editor, especially with changes in codec parameters at joins.
 
 ## CLI
 
@@ -56,9 +71,9 @@ Traditional video editors re-encode footage every time you export, which degrade
 1. **Keyframe snapping** — `ffprobe` scans the file for keyframe (I-frame) timestamps. Each cut start is snapped backward to the nearest prior keyframe so the resulting file decodes correctly from the first frame.
 2. **Stream copy** — `ffmpeg -ss … -to … -c copy` extracts each segment in milliseconds; no decoder or encoder is invoked.
 3. **Concat demuxer** — segments are joined with `ffmpeg -f concat -c copy`, again without re-encoding.
-4. **EDL output** — the same cut list is written as a CMX3600 EDL so you can refine the edit in a full NLE if needed.
+4. **EDL output** — the same cut list is written as a CMX3600 EDL so you can refine the edit in a full NLE if needed. Non-drop timecodes use the source average frame rate. Variable-frame-rate sources may drift.
 
-The only quality tradeoff is at cut boundaries: the first frame of each segment is always a keyframe. If your requested cut point falls between keyframes, the start is shifted backward by up to one GOP (typically 0–2 seconds at standard settings). The CLI logs any such adjustments: `snapped 3.52s → 3.00s`.
+Cut boundaries are approximate. End points inside a GOP may include additional frames due to decode order. If your requested cut point falls between keyframes, the start is shifted backward by up to one GOP (typically 0–2 seconds at standard settings). The CLI logs any such adjustments: `snapped 3.52s → 3.00s`.
 
 ---
 
@@ -71,11 +86,18 @@ The only quality tradeoff is at cut boundaries: the first frame of each segment 
 | **Exposure** | Mean luminance of frame | Mean < 30 (dark) or > 220 (blown out) |
 | **Scene change** | Frame diff > 80 | Marked as boundary (yellow line), not removed |
 | **Silence** | Web Audio API RMS < 0.01 for > 3 s | Flagged as "dead air" |
-| **Keyword** | Web Speech API transcription | Segment containing a user-specified word |
 
 All detectors run entirely in the browser — no data leaves your machine.
 
 ---
+
+## Experimental Deep Analyze
+
+Keep `quality.js` and `quality-model.js` beside `index.html`. The browser evaluates a three-hidden-layer neural network on multiscale luminance differences from 12 native-resolution patches per sampled frame. A majority of at least four informative patches must agree with a model score of 0.9 or higher. The displayed neural percentage is the share of agreeing patches, not a calibrated probability.
+
+The model was trained on synthetic textures and contours. Review suggestions carefully, especially on grainy footage or intentional soft focus. Flat frames and videos smaller than 48 pixels on either side use standard checks only. The model does not assess composition or motion over time.
+
+Run `python3 train_quality.py` with NumPy and OpenCV to regenerate the weights. Run `python3 deep_checks.py` with Playwright, Chrome and FFmpeg to compare both modes.
 
 ## Sample files
 
@@ -102,6 +124,10 @@ python3 clip.py my_video.mp4 sample/cuts.json
 ```
 
 ---
+
+## Tests
+
+Run `python3 -B -m unittest -v` with FFmpeg (including libx264 and AAC) and FFprobe installed. For the browser checks, install Playwright for Python in a virtual environment and run `python3 -B browser_checks.py` with Google Chrome installed. Both suites generate temporary media.
 
 ## License
 
