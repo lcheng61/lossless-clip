@@ -154,7 +154,7 @@
     font-size: 11px; font-weight: 600; padding: 2px 7px;
     border-radius: 4px; text-transform: uppercase; letter-spacing: .04em;
   }
-  .badge-blur     { background: #1a2a3d; color: #6b9ec8; }
+  .badge-soft, .badge-noise, .badge-blur     { background: #1a2a3d; color: #6b9ec8; }
   .badge-shake    { background: #2d1f0a; color: #e09a3a; }
   .badge-exposure { background: #2d2800; color: #d4c43a; }
   .badge-silence  { background: #222224; color: #888890; }
@@ -248,6 +248,8 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           Analyze
         </button>
+        <button class="btn btn-ghost" id="deep-analyze-btn" disabled>Deep Analyze</button>
+        <span class="label">Adds local neural checks for blur and noise · Experimental</span>
       </div>
       <div id="analysis-status" role="status" style="margin-top:10px"></div>
       <!-- Progress -->
@@ -325,6 +327,8 @@
 
 <div id="toast"></div>
 
+<script src="quality-model.js"></script>
+<script src="quality.js"></script>
 <script>
 "use strict";
 
@@ -350,6 +354,7 @@ const browseBtn     = document.getElementById('browse-btn');
 const previewSec    = document.getElementById('preview-section');
 const previewVideo  = document.getElementById('preview-video');
 const fileNameLabel = document.getElementById('file-name-label');
+const deepBtn = document.getElementById('deep-analyze-btn');
 const analyzeBtn    = document.getElementById('analyze-btn');
 const analysisStatus = document.getElementById('analysis-status');
 const progressWrap  = document.getElementById('progress-wrap');
@@ -405,7 +410,7 @@ function loadVideo(file) {
   }
   if (previewVideo.src) URL.revokeObjectURL(previewVideo.src);
   analysisStatus.textContent = 'Loading video…';
-  analyzeBtn.disabled = true;
+  deepBtn.disabled = analyzeBtn.disabled = true;
   previewVideo.onerror = () => {
     analysisStatus.textContent = 'Cannot open this video. Try an H.264 MP4.';
   };
@@ -429,7 +434,7 @@ function loadVideo(file) {
       analysisStatus.textContent = 'Cannot read video duration.';
       return;
     }
-    analyzeBtn.disabled = false;
+    deepBtn.disabled = analyzeBtn.disabled = false;
     analysisStatus.textContent = 'Ready to analyze.';
     // Show timeline immediately with the whole clip as one keep segment
     if (!state.segments.length) {
@@ -453,9 +458,18 @@ analyzeBtn.addEventListener('click', () => {
   runAnalysis();
 });
 
-async function runAnalysis() {
+deepBtn.addEventListener('click', () => {
+  if (!state.videoFile || state.analyzing) return;
+  if (typeof qualityModel === 'undefined' || typeof createQualityScanner !== 'function') {
+    showToast('Model unavailable. Reload the page or use Analyze.');
+    return;
+  }
+  runAnalysis(true);
+});
+
+async function runAnalysis(deep = false) {
   state.analyzing = true;
-  analyzeBtn.disabled = true;
+  deepBtn.disabled = analyzeBtn.disabled = true;
   progressWrap.style.display = 'block';
   timelineSec.style.display = 'none';
   segmentsSec.style.display = 'none';
@@ -465,12 +479,13 @@ async function runAnalysis() {
   const previousScenes = state.sceneBoundaries;
   state.sceneBoundaries = [];
   try {
-    await scanVideo(state.duration);
+    await scanVideo(state.duration, deep ? createQualityScanner() : null);
     mergeSegments();
     const count = state.segments.filter(seg => !seg.keep).length;
+    const mode = deep ? 'Deep analysis' : 'Analysis';
     analysisStatus.textContent = count
-      ? `Analysis complete. Flagged ${count} segment${count === 1 ? '' : 's'} in red.`
-      : 'Analysis complete. No issues detected. The entire clip is green.';
+      ? `${mode} complete. Flagged ${count} segment${count === 1 ? '' : 's'} in red.`
+      : `${mode} complete. No issues detected. The entire clip is green.`;
   } catch (error) {
     console.error(error);
     state.sceneBoundaries = previousScenes;
@@ -480,7 +495,7 @@ async function runAnalysis() {
     state.videoEl?.remove();
     state.videoEl = null;
     state.analyzing = false;
-    analyzeBtn.disabled = false;
+    deepBtn.disabled = analyzeBtn.disabled = false;
     progressWrap.style.display = 'none';
     timelineSec.style.display = 'block';
     exportSec.style.display = 'block';
@@ -490,7 +505,7 @@ async function runAnalysis() {
   }
 }
 
-async function scanVideo(duration) {
+async function scanVideo(duration, scanner) {
   // Create a hidden video for frame sampling (avoid interfering with preview)
   const vid = document.createElement('video');
   vid.src = previewVideo.src;
@@ -514,7 +529,7 @@ async function scanVideo(duration) {
 
   // ---- Frame sampling loop ----
   for (let sec = 0; sec < duration; sec++) {
-    setProgress(sec, totalFrames, `Analyzing frame ${sec + 1} of ${totalFrames}…`);
+    setProgress(sec, totalFrames, `${scanner ? "Deep analysis ·" : "Analyzing"} frame ${sec + 1} of ${totalFrames}…`);
 
     await seekVideo(vid, Math.min(sec, duration - 0.05));
     ctx.drawImage(vid, 0, 0, W, H);
@@ -569,8 +584,10 @@ async function scanVideo(duration) {
     }
     prevGrey = grey;
 
-    // Blur flag
-    if (varL < 50) {
+    const result = scanner?.(vid);
+    if (result) {
+      pushRawSeg(sec, sec + 1, result.reason, result.confidence);
+    } else if (varL < 50) {
       pushRawSeg(sec, sec + 1, 'blur', Math.min(1, (50 - varL) / 50));
     }
 
@@ -939,6 +956,8 @@ function renderSegmentList() {
 function reasonLabel(reason) {
   const map = {
     full:     'Unflagged footage',
+    noise:    'Deep Analyze · High noise',
+    soft:     'Deep Analyze · Soft focus',
     blur:     'Blurry frame detected',
     shake:    'Camera shake / motion blur',
     exposure: 'Poor exposure (over/under)',
