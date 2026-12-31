@@ -132,9 +132,15 @@ async function saveLocalMp4(file, ranges, duration, smart, signal, progress) {
   try {
     let target;
     if (window.showSaveFilePicker) {
-      const handle = await window.showSaveFilePicker({
-        suggestedName: name, types: [{description: 'MP4 video', accept: {'video/mp4': ['.mp4']}}],
-      });
+      let handle;
+      try {
+        handle = await window.showSaveFilePicker({
+          suggestedName: name, types: [{description: 'MP4 video', accept: {'video/mp4': ['.mp4']}}],
+        });
+      } catch (error) {
+        if (error.name === 'AbortError' && !signal.aborted) return null;
+        throw error;
+      }
       if (handle.name.toLowerCase() === file.name.toLowerCase()) {
         throw Error('Choose a different filename to protect the original.');
       }

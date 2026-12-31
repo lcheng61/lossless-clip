@@ -12,7 +12,7 @@
 4. Drag one finger horizontally on the timeline or move the mouse over it to scrub. The preview stays paused on the frame under the pointer. Tap or click once to mark the start, then again to mark the end. Both ends snap to the nearest seekable I-frame or file edge. Select two distinct boundaries to turn the range red. Tap **Cancel selection** or press **Esc** to cancel a pending selection.
 5. Click a red range to restore it to green. Use **Undo**, **⌘Z** or **Ctrl+Z** to reverse up to 100 selections, toggles or analysis changes. Use **Redo**, **⌘⇧Z**, **Ctrl+Shift+Z** or **Ctrl+Y** to reapply undone edits. A new edit clears redo history. Opening a video clears both histories.
 6. Click **Cut the clip** and **Play clean clip** below the video to play the green sections directly from the source. The full timeline stays visible with 50% black shading on removed ranges. Scrubbing over those ranges also dims the picture. **Uncut the clip** restores the full editing view with your selections intact. Playback skips removed footage. A shadow fades in during slower seeks, which can still pause playback at joins. Your source file stays unchanged.
-7. Choose **Export Smart Cut** for precise audio trims with AAC re-encoding. Choose **Export Lossless MP4** to copy video and AAC audio. **Download cuts.json** saves edit decisions without exporting media.
+7. Choose **Export Smart Cut** for precise audio trims with AAC re-encoding. Choose **Export Lossless MP4** to copy video and AAC audio. **Download cuts.json** saves edit decisions without exporting media. Choose a destination in the save picker where supported. Otherwise confirm a browser download or use **Share → Save to Files** on supported Apple devices.
 
 ### iPhone and iPad
 

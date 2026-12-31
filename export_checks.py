@@ -47,6 +47,28 @@ def check(page, root):
                    {start:4,end:5,reason:'blur',confidence:1});
       mergeSegments(); refreshEdit();
     }""")
+    page.evaluate("""async () => {
+      const root = await navigator.storage.getDirectory();
+      window.jsonHandle = await root.getFileHandle('my-edit.json', {create:true});
+      window.showSaveFilePicker = async opts => {
+        window.pickerName = opts.suggestedName;
+        return jsonHandle;
+      };
+    }""")
+    page.click('#btn-download-json')
+    page.wait_for_function('!btnDownloadJson.disabled')
+    assert page.evaluate('pickerName') == 'cuts.json'
+    assert page.evaluate("async () => JSON.parse(await (await jsonHandle.getFile()).text()).keep") == [
+        {'start': 1, 'end': 2}, {'start': 3, 'end': 4}]
+    page.evaluate("""() => { window.showSaveFilePicker = async () => {
+      throw new DOMException('Dismissed', 'AbortError');
+    }; }""")
+    page.click('#btn-download-json')
+    page.wait_for_function('!btnDownloadJson.disabled')
+    page.click('#export-lossless')
+    page.wait_for_function('!saving')
+    assert page.evaluate('saveStatus.textContent === defaultSaveStatus')
+    page.evaluate('window.showSaveFilePicker = undefined')
     original = frames(path)
     for mode in ['lossless', 'smart']:
         downloads = []

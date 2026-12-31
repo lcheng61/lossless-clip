@@ -207,6 +207,14 @@
     transition: opacity .25s; z-index: 100;
   }
   #toast.show { opacity: 1; }
+  #cuts-dialog {
+    margin: auto; width: min(400px, 92vw); color: var(--text);
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px;
+  }
+  #cuts-dialog::backdrop { background: #0009; }
+  #cuts-dialog p { margin: 12px 0; color: var(--muted); }
+  #cuts-dialog .row { justify-content: flex-end; }
 
   /* ── ffmpeg progress overlay ── */
   #ffmpeg-progress-wrap { display: none; margin-top: 10px; }
@@ -446,7 +454,19 @@
 
 </div><!-- /.app -->
 
-<div id="toast"></div>
+<dialog id="cuts-dialog" aria-labelledby="cuts-title">
+  <form method="dialog">
+    <h3 id="cuts-title">Save cuts.json?</h3>
+    <p>Download uses your browser’s download settings.</p>
+    <p id="files-hint" hidden>To choose a folder on iPhone or iPad, open Share and select Save to Files.</p>
+    <div class="row">
+      <button class="btn btn-ghost" value="cancel" autofocus>Cancel</button>
+      <button class="btn btn-ghost" value="share" id="share-cuts" hidden>Share…</button>
+      <button class="btn btn-primary" value="download">Download</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
 
 <script src="vendor/mediabunny.min.js"></script>
 <script src="browser-export.js"></script>
@@ -1407,10 +1427,10 @@ async function exportLocal(smart) {
         if (next <= percent) return;
         percent = next;
         saveStatus.textContent = `Exporting the selected edit locally · ${percent}%`;
-      });
+      }) ?? defaultSaveStatus;
   } catch (error) {
-    saveStatus.textContent = error.name === 'AbortError' || saving.signal.aborted
-      ? 'Export cancelled.' : 'Export failed. ' + error.message;
+    saveStatus.textContent = saving.signal.aborted
+      ? 'MP4 export stopped.' : 'MP4 export failed. ' + error.message;
   } finally {
     cancelSave.hidden = true;
     saving = null;
@@ -1456,7 +1476,20 @@ function round2(n) { return Math.round(n * 100) / 100; }
 // ============================================================
 // Export: download cuts.json
 // ============================================================
-btnDownloadJson.addEventListener('click', () => {
+const cutsDialog = document.getElementById('cuts-dialog');
+async function confirmDownload(file) {
+  const share = !!navigator.canShare?.({files: [file]});
+  document.getElementById('share-cuts').hidden = !share;
+  document.getElementById('files-hint').hidden = !share;
+  cutsDialog.returnValue = 'cancel';
+  const choice = new Promise(resolve => {
+    cutsDialog.addEventListener('close', () => resolve(cutsDialog.returnValue), {once: true});
+  });
+  cutsDialog.showModal();
+  return choice;
+}
+
+btnDownloadJson.addEventListener('click', async () => {
   const keep    = buildKeepList();
   const removed = state.segments.filter(s => !s.keep).map(s => ({
     start: cutTime(s.start), end: cutTime(s.end),
@@ -1473,12 +1506,45 @@ btnDownloadJson.addEventListener('click', () => {
     keep,
     removed,
   };
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
-  a.href = url; a.download = 'cuts.json'; a.click();
-  URL.revokeObjectURL(url);
-  showToast('cuts.json downloaded!');
+  const file = new File([JSON.stringify(data, null, 2)], 'cuts.json', {type: 'application/json'});
+  btnDownloadJson.disabled = true;
+  let writer;
+  let choosing = true;
+  try {
+    if (window.showSaveFilePicker) {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: file.name,
+        types: [{description: 'JSON cut list', accept: {'application/json': ['.json']}}],
+        excludeAcceptAllOption: true,
+      });
+      choosing = false;
+      if (!handle.name.toLowerCase().endsWith('.json')) throw Error('Choose a .json filename.');
+      writer = await handle.createWritable();
+      await writer.write(file);
+      await writer.close();
+      writer = null;
+      showToast('Saved ' + handle.name);
+      return;
+    }
+    const action = await confirmDownload(file);
+    if (action === 'share') {
+      await navigator.share({files: [file]});
+    } else if (action === 'download') {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file);
+      a.download = file.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      showToast('cuts.json download started.');
+    }
+  } catch (error) {
+    if (!(choosing && error.name === 'AbortError')) {
+      showToast('Could not save cuts.json. ' + error.message, 5000);
+    }
+  } finally {
+    if (writer) await writer.abort().catch(() => {});
+    btnDownloadJson.disabled = false;
+  }
 });
 
 // ============================================================

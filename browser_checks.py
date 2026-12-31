@@ -160,8 +160,13 @@ def check(page, root):
         assert page.locator(".seg-toggle").count() == 2
         page.locator("#smart-cut").check()
         assert "--smart-cut" in page.inner_text("#ffmpeg-code-block")
+        page.evaluate('window.showSaveFilePicker = undefined')
+        page.click("#btn-download-json")
+        page.click('#cuts-dialog [value="cancel"]')
+        page.wait_for_function('!btnDownloadJson.disabled')
+        page.click("#btn-download-json")
         with page.expect_download() as info:
-            page.click("#btn-download-json")
+            page.click('#cuts-dialog [value="download"]')
         data = json.loads(info.value.path().read_text())
         assert data["export_mode"] == "smart"
         page.locator("#smart-cut").uncheck()
