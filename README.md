@@ -1,8 +1,6 @@
 # Lossless Clip
 
-**Lossless Clip** is a browser-first, AI-assisted video editing tool that detects blurry, shaky, silent, and poorly-exposed segments in your footage and lets you export a lossless cut — no re-encoding, no quality loss.
-
-Open a video in the browser UI, click **Analyze**, review the AI-flagged segments on the interactive timeline, then download a `cuts.json` file and run the included Python CLI to produce your final cut. Everything is open-source and runs entirely on your machine.
+**Lossless Clip** analyzes and edits local footage in your browser. Open a supported video, mark the parts to remove, preview the result, and click **Export Lossless MP4**. The video stays on your device. No Python, FFmpeg, browser extension or account is required for browser export.
 
 ---
 
@@ -12,21 +10,26 @@ Open a video in the browser UI, click **Analyze**, review the AI-flagged segment
 2. Open a non-fragmented MP4 or MOV with readable sync samples. Other browser-decodable files are playback-only when the editor cannot verify keyframes.
 3. Optionally choose **Analyze** or **Deep Analyze** for suggestions. Either scan replaces manual edits on success and samples one frame per second.
 4. Move the pointer over the timeline to scrub. The preview stays paused on the frame under the pointer. Click once to mark the start, then click again to mark the end. Both ends snap to the nearest seekable I-frame or file edge. Select two distinct boundaries to turn the range red. Press **Esc** to cancel a pending selection.
-5. Click a red range to restore it to green. Use **Undo**, **⌘Z** or **Ctrl+Z** to reverse up to 100 selections, toggles or analysis changes. Opening a video clears the history.
+5. Click a red range to restore it to green. Use **Undo**, **⌘Z** or **Ctrl+Z** to reverse up to 100 selections, toggles or analysis changes. Use **Redo**, **⌘⇧Z**, **Ctrl+Shift+Z** or **Ctrl+Y** to reapply undone edits. A new edit clears redo history. Opening a video clears both histories.
 6. Click **Cut the clip** and **Play clean clip** below the video to review only the green sections on a shortened timeline. **Uncut the clip** restores the full editing view with your selections intact. This preview seeks within the original file, so playback can pause briefly at joins. Your source file stays unchanged.
-7. When happy with the selection, choose an export option:
-   - **Download cuts.json** — save the cut list for the CLI
-   - **Copy ffmpeg command** — copy the one-liner to your clipboard
+7. Choose **Export Lossless MP4** to copy video and AAC audio. Choose **Export Smart Cut** for precise audio trims with AAC re-encoding. **Download cuts.json** saves edit decisions without exporting media.
 
----
+### Browser export
+
+Both MP4 buttons copy compressed video at the selected key frames. Each uses the selection at the moment you start the export. Later edits apply to your next export. Keep the tab open until saving finishes.
+
+- Use a browser-playable, non-fragmented MP4 or MOV with one H.264 or HEVC track and zero or one audio track. The source must have verified seekable boundaries. Some open-GOP edits cannot be copied independently. Subtitles, timecode, camera metadata and other auxiliary tracks are not transferred.
+- **Lossless MP4** copies whole AAC packets. Audio cuts are approximate to an audio packet and can include a short sliver of adjacent audio. **Smart Cut** uses WebCodecs to decode, trim and encode audio to 192 kbps AAC when supported. Encoder delay and padding can affect duration. Neither button re-encodes video or permits cuts between key frames.
+- Browsers with a file save picker can write incrementally to disk. Choose a different name from the original. Browsers without a picker use an in-memory download limited to inputs of 256 MiB or smaller. Use current desktop Chrome or Edge for larger inputs.
+- For offline use keep `index.html`, the adjacent JavaScript files and the `vendor` directory together. The bundled [Mediabunny library](vendor/README.md) reads encoded packets and writes the new MP4 locally.
 
 ### I-frame markers
 
 Manual selections and analysis suggestions snap to keyframes even when the overlay is hidden. Suggestions whose endpoints snap to the same boundary are skipped. Click **Show Key Frames** to display blue ticks at the video track’s seekable sync samples. Click **Hide Key Frames** to remove the overlay without changing your edits. Ticks can overlap on long clips. The local reader supports ordinary non-fragmented MP4/MOV files with simple edit lists. An intra-coded picture that is not marked as a random access point does not get a tick.
 
-### Smart Cut
+### Optional CLI Smart Cut
 
-Select **Smart Cut** before downloading the cut list, then use the updated `clip.py`. Alternatively, run this command on an existing cut list.
+Open **Optional CLI export** and select **Use Smart Cut in cuts.json and CLI** before downloading the cut list, then use `clip.py`. Alternatively, run this command on an existing cut list.
 
 ```bash
 python3 clip.py input.mp4 cuts.json --smart-cut --out output.mp4
@@ -36,7 +39,7 @@ Browser selections stay aligned to I-frames in both modes. For external cut list
 
 Use a single constant-rate, closed-GOP H.264 or HEVC video track with 8- or 10-bit 4:2:0 pixels, no rotation and at most one audio track. Tracks must start at zero. FFmpeg needs the corresponding libx264 or libx265 encoder. Smart Cut outputs MP4 and EDL, omits auxiliary tracks and does not support `--keep-segments`. Camera metadata and HDR metadata may be lost. Check playback in your target editor, especially with changes in codec parameters at joins.
 
-## CLI
+## Optional CLI
 
 ```bash
 python3 clip.py input.mp4 cuts.json
@@ -62,7 +65,7 @@ The script also writes a **CMX3600 EDL** file (`.edl`) that you can import direc
 
 ---
 
-## Why lossless?
+## How the lossless CLI works
 
 Traditional video editors re-encode footage every time you export, which degrades quality and takes minutes even for short clips.
 
@@ -127,8 +130,8 @@ python3 clip.py my_video.mp4 sample/cuts.json
 
 ## Tests
 
-Run `python3 -B -m unittest -v` with FFmpeg (including libx264 and AAC) and FFprobe installed. For the browser checks, install Playwright for Python in a virtual environment and run `python3 -B browser_checks.py` with Google Chrome installed. Both suites generate temporary media.
+Run `python3 -B -m unittest -v` with FFmpeg (including libx264 and AAC) and FFprobe installed. For the browser checks, install Playwright for Python in a virtual environment and run `python3 -B browser_checks.py` with Google Chrome installed. Run `python3 -B deep_checks.py` and `python3 -B export_checks.py` for neural and browser export tests. The tests generate synthetic media and use FFmpeg as an independent reference.
 
 ## License
 
-MIT
+MIT for the application. The bundled Mediabunny library is licensed under [MPL-2.0](vendor/mediabunny.LICENSE).

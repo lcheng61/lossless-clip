@@ -221,7 +221,7 @@
   <!-- ── Header ── -->
   <header>
     <h1><span>Lossless</span> Clip</h1>
-    <p>AI-assisted lossless video editing — no re-encoding</p>
+    <p>Edit and export MP4 locally · No installation required</p>
   </header>
 
   <!-- ── Upload ── -->
@@ -233,7 +233,7 @@
     </svg>
     <div>
       <p><strong>Drop a video here</strong> or <button class="btn-link" id="browse-btn">browse to open</button></p>
-      <p style="font-size:11px;margin-top:2px">MP4, MOV, WebM, MKV · stays on your device</p>
+      <p style="font-size:11px;margin-top:2px">MP4 or MOV · H.264 or HEVC · stays on your device</p>
     </div>
     <input type="file" id="file-input" accept="video/*">
   </div>
@@ -281,6 +281,9 @@
         <span id="key-status" role="status" class="label"></span>
         <button class="btn btn-ghost" id="btn-undo" disabled
                 aria-keyshortcuts="Meta+Z Control+Z" title="Undo timeline edit (⌘Z or Ctrl+Z)">↶ Undo</button>
+        <button class="btn btn-ghost" id="btn-redo" disabled
+                aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
+                title="Redo timeline edit (⌘⇧Z, Ctrl+Shift+Z or Ctrl+Y)">↷ Redo</button>
         <button class="btn btn-primary" id="cut-preview" aria-pressed="false" disabled>Cut the clip</button>
       </div>
     </div>
@@ -300,29 +303,30 @@
       <div class="section-title">Export</div>
       <div class="export-grid">
         <div class="export-btn-wrap">
-          <div class="label">Cut list</div>
-          <button class="btn btn-primary" id="btn-download-json">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            Download cuts.json
-          </button>
+          <button class="btn btn-primary" id="export-lossless">Export Lossless MP4</button>
+          <div class="label">Copy video and whole AAC packets. Audio cuts are approximate.</div>
         </div>
         <div class="export-btn-wrap">
-          <div class="label">FFmpeg CLI</div>
-          <button class="btn btn-ghost" id="btn-copy-ffmpeg">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-            Copy ffmpeg command
-          </button>
+          <button class="btn btn-ghost" id="export-smart">Export Smart Cut</button>
+          <div class="label">Copy video and trim audio with AAC re-encoding.</div>
         </div>
         <div class="export-btn-wrap">
-          <label><input type="checkbox" id="smart-cut"> Smart Cut</label>
-          <div class="label">MP4 with AAC audio. Timeline cuts stay on I-frames.</div>
+          <button class="btn btn-ghost" id="btn-download-json">Download cuts.json</button>
+          <div class="label">Save your edit decisions for later.</div>
         </div>
       </div>
-
-      <!-- ffmpeg commands code block -->
-      <pre class="code-block" id="ffmpeg-code-block" style="display:none;"></pre>
-
-
+      <div class="row" style="margin:14px 0">
+        <span id="save-status" role="status" class="label">Local export · No uploads or installation. Extra tracks and camera metadata may be omitted.</span>
+        <button class="btn btn-ghost" id="cancel-save" hidden>Cancel export</button>
+      </div>
+      <details>
+        <summary style="cursor:pointer">Optional CLI export</summary>
+        <div class="row" style="margin:12px 0">
+          <label><input type="checkbox" id="smart-cut"> Use Smart Cut in cuts.json and CLI</label>
+          <button class="btn btn-ghost" id="btn-copy-ffmpeg">Copy CLI command</button>
+        </div>
+        <pre class="code-block" id="ffmpeg-code-block" style="display:none;"></pre>
+      </details>
     </div>
   </div>
 
@@ -330,6 +334,8 @@
 
 <div id="toast"></div>
 
+<script src="vendor/mediabunny.min.js"></script>
+<script src="browser-export.js"></script>
 <script src="keyframes.js"></script>
 <script src="quality-model.js"></script>
 <script src="quality.js"></script>
@@ -436,7 +442,14 @@ keyToggle.addEventListener('click', () => {
 });
 
 const undoBtn = document.getElementById('btn-undo');
+const redoBtn = document.getElementById('btn-redo');
 const undoStack = [];
+const redoStack = [];
+
+function updateHistoryButtons() {
+  undoBtn.disabled = !undoStack.length;
+  redoBtn.disabled = !redoStack.length;
+}
 
 // Manual edits replace individual segments. Unchanged objects can be shared.
 function timelineSnapshot() {
@@ -450,7 +463,8 @@ function timelineSnapshot() {
 function rememberEdit(before) {
   undoStack.push(before);
   if (undoStack.length > 100) undoStack.shift();
-  undoBtn.disabled = false;
+  redoStack.length = 0;
+  updateHistoryButtons();
 }
 
 function refreshEdit() {
@@ -460,26 +474,34 @@ function refreshEdit() {
   buildFfmpegBlock();
 }
 
-function undoEdit() {
-  if (state.analyzing || !undoStack.length) return;
+function restoreEdit(redo) {
+  const from = redo ? redoStack : undoStack;
+  const to = redo ? undoStack : redoStack;
+  if (state.analyzing || !from.length) return;
+  to.push(timelineSnapshot());
   resetPreview();
-  const before = undoStack.pop();
-  state.segments = before.segments;
-  state.sceneBoundaries = before.scenes;
-  analysisStatus.textContent = before.status;
-  undoBtn.disabled = !undoStack.length;
+  const snapshot = from.pop();
+  state.segments = snapshot.segments;
+  state.sceneBoundaries = snapshot.scenes;
+  analysisStatus.textContent = snapshot.status;
+  updateHistoryButtons();
   refreshEdit();
-  showToast('Timeline edit undone');
+  showToast(redo ? 'Timeline edit redone' : 'Timeline edit undone');
 }
 
-undoBtn.addEventListener('click', undoEdit);
+undoBtn.addEventListener('click', () => restoreEdit(false));
+redoBtn.addEventListener('click', () => restoreEdit(true));
 document.addEventListener('keydown', e => {
-  if (e.defaultPrevented || e.isComposing || e.shiftKey || e.altKey ||
-      !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' ||
-      e.target.isContentEditable || e.target.matches?.('input:not([type=checkbox]), textarea, select') ||
-      state.analyzing || !undoStack.length) return;
+  if (e.defaultPrevented || e.isComposing || e.altKey || state.analyzing ||
+      !(e.metaKey || e.ctrlKey) || e.target.isContentEditable ||
+      e.target.matches?.('input:not([type=checkbox]), textarea, select')) return;
+  const key = e.key.toLowerCase();
+  const redoY = key === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey;
+  if (key !== 'z' && !redoY) return;
+  const redo = redoY || e.shiftKey;
+  if (redo ? redoBtn.disabled : undoBtn.disabled) return;
   e.preventDefault();
-  undoEdit();
+  restoreEdit(redo);
 });
 
 function toggleSegment(index) {
@@ -491,6 +513,8 @@ function toggleSegment(index) {
 }
 
 function loadVideo(file) {
+  if (saving) return showToast('Finish or cancel the export first.');
+  saveStatus.textContent = defaultSaveStatus;
   if (state.analyzing) {
     showToast('Wait for analysis to finish before opening another video.');
     return;
@@ -504,7 +528,8 @@ function loadVideo(file) {
   };
   state.duration = 0;
   undoStack.length = 0;
-  undoBtn.disabled = true;
+  redoStack.length = 0;
+  updateHistoryButtons();
   keyTimes = null;
   keyToggle.disabled = true;
   showKeys(false);
@@ -1201,6 +1226,49 @@ function reasonLabel(reason) {
 // ============================================================
 // Build keep list
 // ============================================================
+const losslessBtn = document.getElementById('export-lossless');
+const smartBtn = document.getElementById('export-smart');
+const cancelSave = document.getElementById('cancel-save');
+const saveStatus = document.getElementById('save-status');
+const defaultSaveStatus = saveStatus.textContent;
+let saving = null;
+
+async function exportLocal(smart) {
+  if (saving || state.analyzing) return;
+  const keep = buildKeepList();
+  if (!keep.length) return showToast('Keep at least one segment before exporting.');
+  if (typeof Mediabunny === 'undefined' || typeof saveLocalMp4 === 'undefined') {
+    saveStatus.textContent = 'Export library unavailable. Reload the editor or use the CLI.';
+    return;
+  }
+  saving = new AbortController();
+  previewVideo.pause();
+  losslessBtn.disabled = smartBtn.disabled = analyzeBtn.disabled = deepBtn.disabled = true;
+  cancelSave.hidden = false;
+  saveStatus.textContent = 'Preparing your MP4…';
+  let percent = -1;
+  try {
+    saveStatus.textContent = await saveLocalMp4(state.videoFile, keep, cutTime(state.duration),
+      smart, saving.signal, fraction => {
+        const next = Math.min(99, Math.floor(fraction * 100));
+        if (next <= percent) return;
+        percent = next;
+        saveStatus.textContent = `Exporting the selected edit locally · ${percent}%`;
+      });
+  } catch (error) {
+    saveStatus.textContent = error.name === 'AbortError' || saving.signal.aborted
+      ? 'Export cancelled.' : 'Export failed. ' + error.message;
+  } finally {
+    cancelSave.hidden = true;
+    saving = null;
+    analyzeBtn.disabled = deepBtn.disabled = false;
+    buildFfmpegBlock();
+  }
+}
+cancelSave.addEventListener('click', () => saving?.abort());
+losslessBtn.addEventListener('click', () => exportLocal(false));
+smartBtn.addEventListener('click', () => exportLocal(true));
+
 const smartCut = document.getElementById('smart-cut');
 smartCut.addEventListener('change', buildFfmpegBlock);
 // Match FFprobe pts_time precision for fractional frame rates.
@@ -1270,6 +1338,7 @@ btnCopyFfmpeg.addEventListener('click', () => {
 
 function buildFfmpegBlock() {
   const keep = buildKeepList();
+  losslessBtn.disabled = smartBtn.disabled = !!saving || !keep.length;
   if (keep.length === 0) {
     ffmpegCodeBlock.style.display = 'none';
     return;

@@ -25,6 +25,7 @@ def check(page, root):
         page.set_input_files("#file-input", video)
         page.wait_for_function("state.duration === 4 && timelineCanvas.width > 0")
         assert page.is_disabled("#btn-undo")
+        assert page.is_disabled("#btn-redo")
         assert page.inner_text("#key-toggle") == "Show Key Frames"
         page.click("#key-toggle")
         page.wait_for_function("keyTimes !== null")
@@ -75,8 +76,13 @@ def check(page, root):
         assert page.evaluate("buildKeepList()") == [{"start": 0, "end": 4}]
         page.keyboard.press("Control+z")
         assert page.evaluate("state.segments") == before
+        page.click("#btn-redo")
+        assert page.is_disabled("#btn-redo")
+        assert page.evaluate("buildKeepList()") == [{"start": 0, "end": 4}]
+        page.click("#btn-undo")
         mark(0)
         mark(.125)
+        assert page.is_disabled("#btn-redo")
         mark(.875)
         mark(1)
         saved = page.evaluate("buildKeepList()")
@@ -106,15 +112,27 @@ def check(page, root):
         page.click("#btn-undo")
         page.click("#btn-undo")
         assert page.evaluate("state.segments") == before
+        page.keyboard.press("Control+Shift+z")
+        page.keyboard.press("Control+y")
+        assert page.evaluate("buildKeepList()") == saved
+        assert page.is_disabled("#btn-redo")
+        page.click("#btn-undo")
+        page.click("#btn-undo")
         page.locator(".seg-toggle").nth(1).click()
         page.keyboard.press("Control+z")
         assert page.evaluate("state.segments") == before
         page.click("#deep-analyze-btn")
         page.wait_for_function("!state.analyzing")
-        assert page.evaluate("state.segments") != before
+        analyzed = page.evaluate("state.segments")
+        assert analyzed != before
+        page.click("#btn-undo")
+        page.keyboard.press("Meta+Shift+z")
+        assert page.evaluate("state.segments") == analyzed
+        assert "Deep analysis complete" in page.inner_text("#analysis-status")
         page.click("#btn-undo")
         assert page.evaluate("state.segments") == before
         assert page.locator(".seg-toggle").nth(1).inner_text() == "Remove"
+        page.locator("#export-section details").evaluate("el => el.open = true")
         assert "Segment 1" in page.inner_text("#ffmpeg-code-block")
         page.keyboard.press("Meta+z")
         assert page.evaluate("buildKeepList()") == [{"start": 0, "end": 4}]
@@ -141,6 +159,8 @@ def check(page, root):
         assert data["export_mode"] == "smart"
         page.locator("#smart-cut").uncheck()
         assert data["keep"] == [{"start": 0, "end": 2}], data
+        page.click("#btn-undo")
+        assert page.is_enabled("#btn-redo")
         page.set_viewport_size({"width": 650, "height": 800})
         page.wait_for_function("timelineCanvas.width === timelineCanvas.offsetWidth * devicePixelRatio")
     page.evaluate("""() => {
