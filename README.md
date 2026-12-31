@@ -9,11 +9,11 @@ Open a video in the browser UI, click **Analyze**, review the AI-flagged segment
 ## Browser UI
 
 1. Open **https://lcheng61.github.io/lossless-clip/**
-2. Drag and drop (or browse to) a video file — MP4, MOV, WebM, or MKV
+2. Open a non-fragmented MP4 or MOV with readable sync samples. Other browser-decodable files are playback-only when the editor cannot verify keyframes.
 3. Optionally choose **Analyze** or **Deep Analyze** for suggestions. Either scan replaces manual edits on success and samples one frame per second.
-4. Hover over the timeline to preview silently. Click once to mark the start, then click again to mark the end. The selected range turns red. Press **Esc** to cancel a pending selection.
+4. Move the pointer over the timeline to scrub. The preview stays paused on the frame under the pointer. Click once to mark the start, then click again to mark the end. Both ends snap to the nearest seekable I-frame or file edge. Select two distinct boundaries to turn the range red. Press **Esc** to cancel a pending selection.
 5. Click a red range to restore it to green. Use **Undo**, **⌘Z** or **Ctrl+Z** to reverse up to 100 selections, toggles or analysis changes. Opening a video clears the history.
-6. Click **Cut the clip** and **Play clean clip** to review only the green sections on a shortened timeline. **Uncut the clip** restores the full editing view with your selections intact. This preview seeks within the original file, so playback can pause briefly at joins. Your source file stays unchanged.
+6. Click **Cut the clip** and **Play clean clip** below the video to review only the green sections on a shortened timeline. **Uncut the clip** restores the full editing view with your selections intact. This preview seeks within the original file, so playback can pause briefly at joins. Your source file stays unchanged.
 7. When happy with the selection, choose an export option:
    - **Download cuts.json** — save the cut list for the CLI
    - **Copy ffmpeg command** — copy the one-liner to your clipboard
@@ -22,7 +22,7 @@ Open a video in the browser UI, click **Analyze**, review the AI-flagged segment
 
 ### I-frame markers
 
-Click **Show I-frames** to display blue ticks at the video track’s seekable sync samples. Click **Hide I-frames** to remove the overlay without changing your edits. Ticks can overlap on long clips. The local reader supports ordinary non-fragmented MP4/MOV files with simple edit lists. An intra-coded picture that is not marked as a random access point does not get a tick.
+Manual selections and analysis suggestions snap to keyframes even when the overlay is hidden. Suggestions whose endpoints snap to the same boundary are skipped. Click **Show I-frames** to display blue ticks at the video track’s seekable sync samples. Click **Hide I-frames** to remove the overlay without changing your edits. Ticks can overlap on long clips. The local reader supports ordinary non-fragmented MP4/MOV files with simple edit lists. An intra-coded picture that is not marked as a random access point does not get a tick.
 
 ### Smart Cut
 
@@ -32,7 +32,7 @@ Select **Smart Cut** before downloading the cut list, then use the updated `clip
 python3 clip.py input.mp4 cuts.json --smart-cut --out output.mp4
 ```
 
-Smart Cut rounds both endpoints to the nearest frame. It copies complete GOPs, encodes partial GOPs at CRF 16, and trims and re-encodes audio to AAC. Short selections can require encoding every frame. The CLI checks decoded frame timestamps and count before replacing the output. Allow temporary disk space for the selected video and the final MP4. The default mode remains stream copy unless the cut list contains `"export_mode": "smart"` or the CLI flag is set.
+Browser selections stay aligned to I-frames in both modes. For external cut lists, Smart Cut rounds both endpoints to the nearest frame. It copies complete GOPs, encodes partial GOPs at CRF 16, and trims and re-encodes audio to AAC. Short selections can require encoding every frame. The CLI checks decoded frame timestamps and count before replacing the output. Allow temporary disk space for the selected video and the final MP4. The default mode remains stream copy unless the cut list contains `"export_mode": "smart"` or the CLI flag is set.
 
 Use a single constant-rate, closed-GOP H.264 or HEVC video track with 8- or 10-bit 4:2:0 pixels, no rotation and at most one audio track. Tracks must start at zero. FFmpeg needs the corresponding libx264 or libx265 encoder. Smart Cut outputs MP4 and EDL, omits auxiliary tracks and does not support `--keep-segments`. Camera metadata and HDR metadata may be lost. Check playback in your target editor, especially with changes in codec parameters at joins.
 

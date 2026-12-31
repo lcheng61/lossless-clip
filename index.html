@@ -243,6 +243,7 @@
     <div class="card">
       <div class="section-title" id="file-name-label">Video</div>
       <video id="preview-video" controls preload="metadata"></video>
+        <button class="btn btn-primary" id="clean-play" hidden>▶ Play clean clip</button>
       <hr class="divider" style="margin: 16px 0;">
       <div class="row">
         <button class="btn btn-primary" id="analyze-btn">
@@ -280,7 +281,6 @@
         <span id="key-status" role="status" class="label"></span>
         <button class="btn btn-ghost" id="btn-undo" disabled
                 aria-keyshortcuts="Meta+Z Control+Z" title="Undo timeline edit (⌘Z or Ctrl+Z)">↶ Undo</button>
-        <button class="btn btn-ghost" id="clean-play" hidden>▶ Play clean clip</button>
         <button class="btn btn-primary" id="cut-preview" aria-pressed="false" disabled>Cut the clip</button>
       </div>
     </div>
@@ -315,7 +315,7 @@
         </div>
         <div class="export-btn-wrap">
           <label><input type="checkbox" id="smart-cut"> Smart Cut</label>
-          <div class="label">Frame-accurate MP4. Re-encodes boundary frames and audio. Requires updated clip.py.</div>
+          <div class="label">MP4 with AAC audio. Timeline cuts stay on I-frames.</div>
         </div>
       </div>
 
@@ -416,26 +416,21 @@ function showKeys(show) {
   keyStatus.textContent = show ? `Blue ticks · ${keyTimes.length} seekable keyframes` : '';
 }
 
-keyToggle.addEventListener('click', async () => {
-  const file = state.videoFile;
-  if (!keyTimes) {
-    keyToggle.disabled = true;
-    keyStatus.textContent = 'Reading keyframes…';
-    try {
-      const times = await syncTimes(file);
-      if (file !== state.videoFile) return;
-      keyTimes = times.filter(t => t < state.duration);
-      if (!keyTimes.length) throw new Error('No sync samples');
-    } catch {
-      if (file === state.videoFile) {
-        keyTimes = null;
-        keyStatus.textContent = 'Markers unavailable. Use a non-fragmented MP4 or MOV.';
-      }
-      return;
-    } finally {
-      if (file === state.videoFile) keyToggle.disabled = false;
-    }
+// Editing always uses sync samples, even when the marker overlay is hidden.
+// The existing file edges are valid endpoints without creating a new cut.
+function nearestCut(t) {
+  let low = 0, high = keyTimes.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (keyTimes[mid] < t) low = mid + 1;
+    else high = mid;
   }
+  const left = keyTimes[low - 1] ?? 0;
+  const right = keyTimes[low] ?? state.duration;
+  return t - left <= right - t ? left : right;
+}
+
+keyToggle.addEventListener('click', () => {
   showKeys(keyToggle.getAttribute('aria-pressed') !== 'true');
   drawTimeline();
 });
@@ -511,7 +506,7 @@ function loadVideo(file) {
   undoStack.length = 0;
   undoBtn.disabled = true;
   keyTimes = null;
-  keyToggle.disabled = false;
+  keyToggle.disabled = true;
   showKeys(false);
   state.videoFile = file;
   const url = URL.createObjectURL(file);
@@ -526,14 +521,26 @@ function loadVideo(file) {
   state.segments = [];
   state.sceneBoundaries = [];
 
-  previewVideo.onloadedmetadata = () => {
+  previewVideo.onloadedmetadata = async () => {
     state.duration = previewVideo.duration;
     if (!Number.isFinite(state.duration) || state.duration <= 0) {
       analysisStatus.textContent = 'Cannot read video duration.';
       return;
     }
-    deepBtn.disabled = analyzeBtn.disabled = false;
-    analysisStatus.textContent = 'Ready to analyze.';
+    analysisStatus.textContent = 'Reading I-frames…';
+    try {
+      const times = await syncTimes(file);
+      if (state.videoFile !== file) return;
+      const valid = times.filter(t => Number.isFinite(t) && t >= 0 && t < state.duration);
+      if (!valid.length) throw new Error('No sync samples');
+      keyTimes = valid;
+      keyToggle.disabled = deepBtn.disabled = analyzeBtn.disabled = false;
+      analysisStatus.textContent = 'Ready to analyze.';
+    } catch {
+      if (state.videoFile !== file) return;
+      analysisStatus.textContent = 'Playback only. Cannot verify I-frames. Use a non-fragmented MP4 or MOV.';
+      return;
+    }
     // Show timeline immediately with the whole clip as one keep segment
     if (!state.segments.length) {
       state.segments = [{ start: 0, end: state.duration, reason: 'full', confidence: 1, keep: true }];
@@ -813,8 +820,8 @@ function mergeSegments() {
     }
   }
   for (const seg of merged.sort((a, b) => a.start - b.start)) {
-    const start = Math.max(cursor, seg.start);
-    const end = Math.min(state.duration, seg.end);
+    const start = Math.max(cursor, nearestCut(seg.start));
+    const end = nearestCut(seg.end);
     if (end <= start) continue;
     keepUntil(start);
     segments.push({ ...seg, start, end, keep: false });
@@ -868,7 +875,6 @@ const hint = document.getElementById('timeline-hint');
 const clockLabel = document.getElementById('timeline-clock');
 let clean = null;
 let anchor = null, pointerTime = null;
-let hoverPlayback = null;
 let animation = 0;
 
 function timelineDuration() {
@@ -877,13 +883,13 @@ function timelineDuration() {
 
 function updateHint() {
   if (clean) {
-    hint.textContent = 'Clean preview · Hover to preview or click to seek. Uncut to edit again.';
+    hint.textContent = 'Clean preview · Hover to scrub. Uncut to edit again.';
   } else if (anchor !== null) {
-    hint.textContent = `Start ${formatTime(anchor)} · Click the end to remove · Esc cancels`;
+    hint.textContent = `Start ${formatTime(anchor)} · Click the end to snap to an I-frame · Esc cancels`;
   } else if (!state.segments.some(s => s.keep)) {
     hint.textContent = 'Everything is marked for removal. Click red to restore footage.';
   } else {
-    hint.textContent = 'Hover to preview · Click start, then end to remove · Click red to restore';
+    hint.textContent = 'Hover to scrub · Click start and end to remove at nearest I-frames · Click red to restore';
   }
   cutButton.disabled = !clean && (!state.segments.some(s => !s.keep) ||
     !state.segments.some(s => s.keep) || anchor !== null);
@@ -901,17 +907,8 @@ function displayTime(t) {
   return part ? part.offset + Math.max(0, t - part.start) : clean.duration;
 }
 
-function stopHover() {
-  if (hoverPlayback) {
-    if (hoverPlayback.paused) previewVideo.pause();
-    previewVideo.muted = hoverPlayback.muted;
-    hoverPlayback = null;
-  }
-  pointerTime = null;
-}
-
 function resetPreview() {
-  stopHover();
+  pointerTime = null;
   anchor = null;
   if (clean) previewVideo.pause();
   clean = null;
@@ -928,7 +925,7 @@ cutButton.addEventListener('click', () => {
     refreshEdit();
     return;
   }
-  stopHover();
+  pointerTime = null;
   previewVideo.pause();
   let duration = 0;
   const parts = [];
@@ -951,7 +948,7 @@ cutButton.addEventListener('click', () => {
 
 playButton.addEventListener('click', () => {
   if (!clean) return;
-  stopHover();
+  pointerTime = null;
   if (!previewVideo.paused) {
     previewVideo.pause();
     return;
@@ -1055,7 +1052,7 @@ function drawTimeline() {
   ctx.fillRect(x(playhead) - 1, 0, 2, H);
   if (anchor !== null) {
     ctx.fillStyle = 'rgba(199, 25, 46, .6)';
-    ctx.fillRect(x(anchor), 0, x((pointerTime ?? anchor) - anchor), H);
+    ctx.fillRect(x(anchor), 0, x(nearestCut(pointerTime ?? anchor) - anchor), H);
     ctx.fillStyle = '#ffdc64';
     ctx.fillRect(x(anchor) - 2, 0, 4, H);
   }
@@ -1068,9 +1065,13 @@ function drawTimeline() {
 function timeAtPointer(e) {
   const rect = timelineCanvas.getBoundingClientRect();
   const px = e.clientX - rect.left;
-  if (px <= 3) return 0;
-  if (px >= rect.width - 3) return timelineDuration();
-  return px / rect.width * timelineDuration();
+  return Math.max(0, Math.min(1, px / rect.width)) * timelineDuration();
+}
+
+function scrubTo(t) {
+  previewVideo.pause();
+  if (clean) clean.finished = false;
+  previewVideo.currentTime = sourceTime(Math.min(t, Math.max(0, timelineDuration() - .001)));
 }
 
 let dragStart = null, dragged = false;
@@ -1082,19 +1083,11 @@ document.addEventListener('pointerup', () => { dragStart = null; });
 timelineCanvas.addEventListener('pointermove', e => {
   if (dragStart !== null && Math.abs(e.clientX - dragStart) > 3) dragged = true;
   pointerTime = timeAtPointer(e);
-  if (e.pointerType === 'mouse' && (!clean || previewVideo.paused || hoverPlayback)) {
-    if (!hoverPlayback) {
-      hoverPlayback = {paused: previewVideo.paused, muted: previewVideo.muted};
-      previewVideo.muted = true;
-    }
-    if (clean) clean.finished = false;
-    previewVideo.currentTime = sourceTime(Math.min(pointerTime, Math.max(0, timelineDuration() - .001)));
-    if (previewVideo.paused) previewVideo.play().catch(() => {});
-  }
+  if (e.pointerType === 'mouse') scrubTo(pointerTime);
   drawTimeline();
 });
 timelineCanvas.addEventListener('pointerleave', () => {
-  stopHover();
+  pointerTime = null;
   drawTimeline();
 });
 document.addEventListener('keydown', e => {
@@ -1108,14 +1101,12 @@ document.addEventListener('keydown', e => {
 timelineCanvas.addEventListener('click', e => {
   if (dragged) return;
   const t = timeAtPointer(e);
+  scrubTo(t);
   if (clean) {
-    stopHover();
-    clean.finished = false;
-    previewVideo.currentTime = sourceTime(Math.min(t, Math.max(0, clean.duration - .001)));
     drawTimeline();
     return;
   }
-  previewVideo.currentTime = t;
+  const snapped = nearestCut(t);
   if (anchor === null) {
     const index = state.segments.findIndex(s => t >= s.start &&
       (t < s.end || (t === state.duration && t === s.end)));
@@ -1123,13 +1114,16 @@ timelineCanvas.addEventListener('click', e => {
       toggleSegment(index);
       return;
     }
-    anchor = t;
+    anchor = snapped;
     updateHint();
     drawTimeline();
     return;
   }
-  const start = Math.min(anchor, t), end = Math.max(anchor, t);
-  if (start === end) return;
+  const start = Math.min(anchor, snapped), end = Math.max(anchor, snapped);
+  if (start === end) {
+    showToast('Choose a different I-frame or press Esc to cancel.');
+    return;
+  }
   rememberEdit(timelineSnapshot());
   anchor = null;
   const left = [], right = [];
@@ -1209,7 +1203,8 @@ function reasonLabel(reason) {
 // ============================================================
 const smartCut = document.getElementById('smart-cut');
 smartCut.addEventListener('change', buildFfmpegBlock);
-function cutTime(t) { return smartCut.checked ? Number(t.toFixed(8)) : round2(t); }
+// Match FFprobe pts_time precision for fractional frame rates.
+function cutTime(t) { return Number(t.toFixed(6)); }
 function exportCommand() {
   return 'python3 clip.py input.mp4 cuts.json --out output.mp4' + (smartCut.checked ? ' --smart-cut' : '');
 }
@@ -1243,7 +1238,7 @@ function round2(n) { return Math.round(n * 100) / 100; }
 btnDownloadJson.addEventListener('click', () => {
   const keep    = buildKeepList();
   const removed = state.segments.filter(s => !s.keep).map(s => ({
-    start: round2(s.start), end: round2(s.end),
+    start: cutTime(s.start), end: cutTime(s.end),
     reason: s.reason, confidence: round2(s.confidence),
   }));
   if (!keep.length) {
@@ -1252,7 +1247,7 @@ btnDownloadJson.addEventListener('click', () => {
   }
   const data = {
     ...(smartCut.checked ? {export_mode: 'smart'} : {}),
-    source_duration: round2(state.duration),
+    source_duration: cutTime(state.duration),
     generated_at:    new Date().toISOString(),
     keep,
     removed,

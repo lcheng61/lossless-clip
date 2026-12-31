@@ -21,14 +21,14 @@ def check(page, root):
     }""")
     for pattern in ("testsrc", "color"):
         video = root / (pattern + ".mp4")
-        fixture(video, pattern=pattern)
+        fixture(video, pattern=pattern, gop=15)
         page.set_input_files("#file-input", video)
         page.wait_for_function("state.duration === 4 && timelineCanvas.width > 0")
         assert page.is_disabled("#btn-undo")
         assert page.inner_text("#key-toggle") == "Show I-frames"
         page.click("#key-toggle")
         page.wait_for_function("keyTimes !== null")
-        assert page.evaluate("keyTimes") == [0, 1, 2, 3]
+        assert page.evaluate("keyTimes") == [0, .5, 1, 1.5, 2, 2.5, 3, 3.5]
         assert page.inner_text("#key-toggle") == "Hide I-frames"
         pixel = "timelineCanvas.getContext('2d').getImageData(Math.floor(timelineCanvas.width/4)+1,5,1,1).data[2]"
         assert page.evaluate(pixel) == 176
@@ -47,16 +47,29 @@ def check(page, root):
         def mark(fraction):
             canvas.click(position={"x": min(box["width"] - 1, box["width"] * fraction), "y": 25})
 
-        page.wait_for_function("!previewVideo.paused && previewVideo.muted")
+        def scrub(fraction, target):
+            rect = canvas.bounding_box()
+            page.mouse.move(rect["x"] + rect["width"] * fraction, rect["y"] + 20)
+            page.wait_for_function("previewVideo.paused && !previewVideo.seeking")
+            time = page.evaluate("previewVideo.currentTime")
+            assert abs(time - target) < .02, time
+            page.wait_for_timeout(200)
+            assert page.evaluate("previewVideo.currentTime") == time
+
+        page.evaluate("previewVideo.play()")
+        scrub(.31, 1.24)
         page.mouse.move(0, 0)
         assert page.evaluate("previewVideo.paused && !previewVideo.muted")
         mark(.25)
         assert page.evaluate("anchor !== null && state.segments.length === 1")
         page.keyboard.press("Escape")
         assert page.evaluate("anchor === null")
-        mark(.25)
-        mark(.5)
+        mark(.28)
+        mark(.29)
+        assert page.evaluate("anchor === 1 && state.segments.length === 1")
+        mark(.47)
         before = page.evaluate("state.segments")
+        assert before[1]["start"] == 1 and before[1]["end"] == 2
         assert len(before) == 3 and not before[1]["keep"]
         mark(.375)
         assert page.evaluate("buildKeepList()") == [{"start": 0, "end": 4}]
@@ -74,15 +87,21 @@ def check(page, root):
         assert abs(page.evaluate("timelineDuration()") - 2) < .03
         assert page.evaluate("buildKeepList()") == saved
         assert page.evaluate("timelineCanvas.getContext('2d').getImageData(Math.floor(timelineCanvas.width*.375),30,1,1).data[1]") == 175
+        assert page.is_visible("#preview-section #clean-play")
+        scrub(.4, 2.3)
         mark(.5)
         assert abs(page.evaluate("previewVideo.currentTime") - 2.5) < .03
         mark(0)
+        page.click("#clean-play")
+        page.wait_for_function("!previewVideo.paused")
+        scrub(.1, .7)
         page.click("#clean-play")
         page.wait_for_function("previewVideo.currentTime >= 2 && !previewVideo.paused", timeout=1400)
         page.wait_for_function("clean.finished && previewVideo.paused")
         assert abs(page.evaluate("previewVideo.currentTime") - 3.5) < .03
         page.click("#cut-preview")
         assert page.is_visible("#segments-section")
+        assert page.evaluate("timelineCanvas.getContext('2d').getImageData(Math.floor(timelineCanvas.width*.375),30,1,1).data[0]") == 217
         assert page.evaluate("buildKeepList()") == saved
         page.click("#btn-undo")
         page.click("#btn-undo")
@@ -126,7 +145,7 @@ def check(page, root):
         page.wait_for_function("timelineCanvas.width === timelineCanvas.offsetWidth * devicePixelRatio")
     page.evaluate("""() => {
       rawSegs.push({start: 1, end: 2, reason: 'blur', confidence: 1},
-                   {start: 1, end: 2.5, reason: 'exposure', confidence: 1},
+                   {start: 1.08, end: 2.41, reason: 'exposure', confidence: 1},
                    {start: 3, end: 5, reason: 'blur', confidence: 1});
       mergeSegments();
       renderTimeline();

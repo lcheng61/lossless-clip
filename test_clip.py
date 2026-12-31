@@ -10,10 +10,10 @@ from fractions import Fraction
 import clip
 
 
-def fixture(path, rate=30, pattern="testsrc"):
+def fixture(path, rate=30, pattern="testsrc", gop=30):
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                     f"{pattern}=size=320x180:rate={rate}:duration=4",
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", str(gop),
                     "-sc_threshold", "0", str(path)], check=True)
 
 
