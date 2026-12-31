@@ -37,6 +37,7 @@ def check(page, root):
         assert page.evaluate(pixel) != 176
         assert page.evaluate("state.segments[0].keep")
         canvas = page.locator("#timeline-canvas")
+        canvas.scroll_into_view_if_needed()
         box = canvas.bounding_box()
         assert box["width"] > 100
         page.mouse.move(box["x"] + 10, box["y"] + 20)
@@ -49,6 +50,7 @@ def check(page, root):
             canvas.click(position={"x": min(box["width"] - 1, box["width"] * fraction), "y": 25})
 
         def scrub(fraction, target):
+            canvas.scroll_into_view_if_needed()
             rect = canvas.bounding_box()
             page.mouse.move(rect["x"] + rect["width"] * fraction, rect["y"] + 20)
             page.wait_for_function("previewVideo.paused && !previewVideo.seeking")
@@ -85,22 +87,27 @@ def check(page, root):
         assert page.is_disabled("#btn-redo")
         mark(.875)
         mark(1)
+        original_url = page.evaluate("previewVideo.src")
         saved = page.evaluate("buildKeepList()")
         assert len(saved) == 2
         page.click("#cut-preview")
         assert page.inner_text("#cut-preview") == "Uncut the clip"
         assert page.is_hidden("#segments-section")
-        assert abs(page.evaluate("timelineDuration()") - 2) < .03
+        assert page.evaluate("timelineDuration() === state.duration && clean.duration === 2")
+        assert page.evaluate("previewVideo.src") == original_url
         assert page.evaluate("buildKeepList()") == saved
-        assert page.evaluate("timelineCanvas.getContext('2d').getImageData(Math.floor(timelineCanvas.width*.375),30,1,1).data[1]") == 175
+        assert page.evaluate("timelineCanvas.getContext('2d').getImageData(Math.floor(timelineCanvas.width*.375),30,1,1).data[0]") in (108, 109)
         assert page.is_visible("#preview-section #clean-play")
-        scrub(.4, 2.3)
-        mark(.5)
+        scrub(.4, 1.6)
+        assert page.evaluate("getComputedStyle(videoFrame, '::after').opacity") == '0.5'
+        scrub(.625, 2.5)
+        assert page.evaluate("getComputedStyle(videoFrame, '::after').opacity") == '0'
+        mark(.625)
         assert abs(page.evaluate("previewVideo.currentTime") - 2.5) < .03
         mark(0)
         page.click("#clean-play")
         page.wait_for_function("!previewVideo.paused")
-        scrub(.1, .7)
+        scrub(.175, .7)
         page.click("#clean-play")
         page.wait_for_function("previewVideo.currentTime >= 2 && !previewVideo.paused", timeout=1400)
         page.wait_for_function("clean.finished && previewVideo.paused")
