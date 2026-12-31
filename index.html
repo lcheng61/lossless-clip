@@ -190,14 +190,6 @@
   .export-btn-wrap { display: flex; flex-direction: column; gap: 4px; }
   .export-btn-wrap .label { font-size: 11px; }
 
-  pre.code-block {
-    background: var(--surface2); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 12px 14px;
-    font-family: 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
-    font-size: 12px; line-height: 1.6; overflow-x: auto;
-    white-space: pre; color: #c8d0d8; margin-top: 10px;
-  }
-
   /* ── Toast ── */
   #toast {
     position: fixed; bottom: 24px; right: 24px;
@@ -215,9 +207,6 @@
   #cuts-dialog::backdrop { background: #0009; }
   #cuts-dialog p { margin: 12px 0; color: var(--muted); }
   #cuts-dialog .row { justify-content: flex-end; }
-
-  /* ── ffmpeg progress overlay ── */
-  #ffmpeg-progress-wrap { display: none; margin-top: 10px; }
 
   /* ── Misc ── */
   .section-title {
@@ -270,12 +259,9 @@
       text-transform: none; letter-spacing: normal; margin-bottom: 8px;
     }
     #preview-section video { max-height: 36vh; max-height: 36svh; }
-    .btn, .seg-toggle, summary, #export-section label {
+    .btn, .seg-toggle {
       min-height: 44px; font-size: 14px; touch-action: manipulation;
     }
-    summary { line-height: 44px; }
-    #export-section label { display: flex; gap: 10px; align-items: center; }
-    #smart-cut { width: 20px; height: 20px; }
     .btn { justify-content: center; padding: 8px 10px; white-space: normal; }
     .btn-primary { color: #081726; background: #8cbfea; font-weight: 650; }
     .analysis-panel .btn { flex: 1; }
@@ -441,14 +427,6 @@
         <span id="save-status" role="status" class="label">Local export · No uploads or installation. Extra tracks and camera metadata may be omitted.</span>
         <button class="btn btn-ghost" id="cancel-save" hidden>Cancel export</button>
       </div>
-      <details>
-        <summary style="cursor:pointer">Optional CLI export</summary>
-        <div class="row" style="margin:12px 0">
-          <label><input type="checkbox" id="smart-cut"> Use Smart Cut in cuts.json and CLI</label>
-          <button class="btn btn-ghost" id="btn-copy-ffmpeg">Copy CLI command</button>
-        </div>
-        <pre class="code-block" id="ffmpeg-code-block" style="display:none;"></pre>
-      </details>
     </div>
   </div>
 
@@ -511,8 +489,6 @@ const segmentList   = document.getElementById('segment-list');
 const segCountBadge = document.getElementById('seg-count-badge');
 const exportSec     = document.getElementById('export-section');
 const btnDownloadJson  = document.getElementById('btn-download-json');
-const btnCopyFfmpeg    = document.getElementById('btn-copy-ffmpeg');
-const ffmpegCodeBlock  = document.getElementById('ffmpeg-code-block');
 const toast         = document.getElementById('toast');
 
 // ============================================================
@@ -605,7 +581,7 @@ function refreshEdit() {
   updateHint();
   drawTimeline();
   renderSegmentList();
-  buildFfmpegBlock();
+  updateExportButtons();
 }
 
 function restoreEdit(redo) {
@@ -677,7 +653,6 @@ function loadVideo(file) {
   timelineSec.style.display = 'none';
   segmentsSec.style.display = 'none';
   exportSec.style.display   = 'none';
-  ffmpegCodeBlock.style.display = 'none';
   state.segments = [];
   state.sceneBoundaries = [];
 
@@ -708,7 +683,7 @@ function loadVideo(file) {
     timelineSec.style.display = 'block';
     renderTimeline();
     exportSec.style.display   = 'block';
-    buildFfmpegBlock();
+    updateExportButtons();
   };
 
   // Track playhead on timeline
@@ -772,7 +747,7 @@ async function runAnalysis(deep = false) {
     exportSec.style.display = 'block';
     renderTimeline();
     renderSegmentList();
-    buildFfmpegBlock();
+    updateExportButtons();
   }
 }
 
@@ -1411,7 +1386,7 @@ async function exportLocal(smart) {
   const keep = buildKeepList();
   if (!keep.length) return showToast('Keep at least one segment before exporting.');
   if (typeof Mediabunny === 'undefined' || typeof saveLocalMp4 === 'undefined') {
-    saveStatus.textContent = 'Export library unavailable. Reload the editor or use the CLI.';
+    saveStatus.textContent = 'Export library unavailable. Reload the editor or download cuts.json.';
     return;
   }
   saving = new AbortController();
@@ -1435,20 +1410,15 @@ async function exportLocal(smart) {
     cancelSave.hidden = true;
     saving = null;
     analyzeBtn.disabled = deepBtn.disabled = false;
-    buildFfmpegBlock();
+    updateExportButtons();
   }
 }
 cancelSave.addEventListener('click', () => saving?.abort());
 losslessBtn.addEventListener('click', () => exportLocal(false));
 smartBtn.addEventListener('click', () => exportLocal(true));
 
-const smartCut = document.getElementById('smart-cut');
-smartCut.addEventListener('change', buildFfmpegBlock);
 // Match FFprobe pts_time precision for fractional frame rates.
 function cutTime(t) { return Number(t.toFixed(6)); }
-function exportCommand() {
-  return 'python3 clip.py input.mp4 cuts.json --out output.mp4' + (smartCut.checked ? ' --smart-cut' : '');
-}
 function buildKeepList() {
   const duration = state.duration;
   if (!duration) return [];
@@ -1500,7 +1470,6 @@ btnDownloadJson.addEventListener('click', async () => {
     return;
   }
   const data = {
-    ...(smartCut.checked ? {export_mode: 'smart'} : {}),
     source_duration: cutTime(state.duration),
     generated_at:    new Date().toISOString(),
     keep,
@@ -1548,48 +1517,10 @@ btnDownloadJson.addEventListener('click', async () => {
 });
 
 // ============================================================
-// Export: copy ffmpeg command
-// ============================================================
-btnCopyFfmpeg.addEventListener('click', () => {
-  const text = exportCommand();
-  navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard!'));
-});
-
-function buildFfmpegBlock() {
-  const keep = buildKeepList();
-  losslessBtn.disabled = smartBtn.disabled = !!saving || !keep.length;
-  if (keep.length === 0) {
-    ffmpegCodeBlock.style.display = 'none';
-    return;
-  }
-
-  if (smartCut.checked) {
-    ffmpegCodeBlock.textContent = exportCommand();
-    ffmpegCodeBlock.style.display = 'block';
-    return;
-  }
-  const lines = ['# Cut segments (run python3 clip.py for automatic handling)', ''];
-  keep.forEach((seg, i) => {
-    lines.push(`# Segment ${i + 1}: ${seg.start}s – ${seg.end}s`);
-    lines.push(`ffmpeg -y -ss ${seg.start} -to ${seg.end} -i input.mp4 -c copy seg${i}.mp4`);
-  });
-
-  lines.push('');
-  lines.push('# Concat list', '> list.txt');
-  keep.forEach((_, i) => lines.push(`echo "file 'seg${i}.mp4'" >> list.txt`));
-  lines.push('');
-  lines.push('# Join');
-  lines.push('ffmpeg -y -f concat -safe 0 -i list.txt -c copy output.mp4');
-
-  ffmpegCodeBlock.textContent = lines.join('\n');
-  ffmpegCodeBlock.style.display = 'block';
+function updateExportButtons() {
+  const disabled = !!saving || !buildKeepList().length;
+  losslessBtn.disabled = smartBtn.disabled = disabled;
 }
-
-// ============================================================
-// Export: in-browser ffmpeg.wasm
-// ============================================================
-
-
 
 // ============================================================
 // Resize: redraw timeline on window resize

@@ -6,13 +6,52 @@
 
 ## Browser UI
 
-1. Open **https://lcheng61.github.io/lossless-clip/**
+1. [Open Lossless Clip](https://lcheng61.github.io/lossless-clip/).
 2. Open a non-fragmented MP4 or MOV with readable sync samples. Other browser-decodable files are playback-only when the editor cannot verify keyframes.
 3. Optionally choose **Analyze** or **Deep Analyze** for suggestions. Either scan replaces manual edits on success and samples one frame per second.
 4. Drag one finger horizontally on the timeline or move the mouse over it to scrub. The preview stays paused on the frame under the pointer. Tap or click once to mark the start, then again to mark the end. Both ends snap to the nearest seekable I-frame or file edge. Select two distinct boundaries to turn the range red. Tap **Cancel selection** or press **Esc** to cancel a pending selection.
 5. Click a red range to restore it to green. Use **Undo**, **⌘Z** or **Ctrl+Z** to reverse up to 100 selections, toggles or analysis changes. Use **Redo**, **⌘⇧Z**, **Ctrl+Shift+Z** or **Ctrl+Y** to reapply undone edits. A new edit clears redo history. Opening a video clears both histories.
 6. Click **Cut the clip** and **Play clean clip** below the video to play the green sections directly from the source. The full timeline stays visible with 50% black shading on removed ranges. Scrubbing over those ranges also dims the picture. **Uncut the clip** restores the full editing view with your selections intact. Playback skips removed footage. A shadow fades in during slower seeks, which can still pause playback at joins. Your source file stays unchanged.
 7. Choose **Export Smart Cut** for precise audio trims with AAC re-encoding. Choose **Export Lossless MP4** to copy video and AAC audio. **Download cuts.json** saves edit decisions without exporting media. Choose a destination in the save picker where supported. Otherwise confirm a browser download or use **Share → Save to Files** on supported Apple devices.
+
+## Analyze or Deep Analyze?
+
+**Neither scan requires an installation.** The page includes the JavaScript and model weights. Your browser reads the selected file locally, draws frames to a canvas and checks audio with Web Audio. The editor does not upload your footage or send frames to an AI service. You do not need an API key, a separate model download, Python or FFmpeg.
+
+| | Analyze | Deep Analyze |
+|---|---|---|
+| Best first use | Quickly review a long recording | Look more closely at noisy or soft footage |
+| Visual sampling | One frame per second at 320 × 180 | Same scan plus 12 native-resolution patches per sampled frame |
+| Shared checks | Blur, large changes in brightness or motion, exposure, scene changes and silence | Same |
+| Extra checks | None | Experimental neural estimates of soft focus and noise |
+| Cost | Less computation | More computation on your device |
+
+### Review a scan
+
+1. Start with **Analyze**. If fine image noise or missed focus matters, try **Deep Analyze**. Each successful scan replaces the previous selection, including manual edits. Use **Undo** to return to the earlier timeline.
+2. Review red regions before exporting. Red means the range is selected for removal. Tap or click it to keep it. Green means the range will be kept. A yellow line marks a possible scene change and does not cause a removal on its own.
+3. Use **Show Key Frames** to understand the suggested boundaries. Sampling frequency and cut spacing are independent. For example, with key frames at 2 and 4 seconds, a manual selection from 2.2 to 3.8 seconds becomes 2 to 4 seconds. If both ends snap to the same boundary, the suggestion is skipped.
+
+A mostly green timeline can still contain short defects between samples. Fast pans can trigger the shake check, and deliberate fades can trigger exposure warnings. Audio checks depend on browser playback support and may miss quiet passages, especially at the end. Listen to the joins before saving.
+
+<details>
+<summary>How the detectors work</summary>
+
+| Check | What triggers a suggestion |
+|---|---|
+| Blur | Grayscale Laplacian variance below 50 |
+| Shake | Mean absolute luminance difference above 30 and at most 80 between sampled frames |
+| Scene change | Difference above 80, shown as a marker |
+| Exposure | Average luminance below 30 or above 220 on a 0–255 scale |
+| Silence | Audio RMS below 0.01 for more than three seconds, followed by louder audio |
+
+Deep Analyze uses a three-hidden-layer neural network trained on synthetic textures and contours. It measures brightness differences at several scales across 48 × 48 pixel patches. At least four patches must contain enough detail. A soft-focus or noise flag requires more than half of the informative patches to score at least 0.9 for that defect. The percentage for a neural flag describes patch agreement. It does not predict the chance that a shot is unusable.
+
+If the model cannot flag a frame, the standard blur check still runs. The model cannot judge composition, storytelling or whether grain and soft focus are intentional. Keep `quality.js` and `quality-model.js` alongside `index.html` for offline use. Developers can regenerate the weights with `python3 train_quality.py` using NumPy and OpenCV.
+
+</details>
+
+## Editing and saving
 
 ### iPhone and iPad
 
@@ -27,84 +66,59 @@ Both MP4 buttons copy compressed video at the selected key frames. Each uses the
 - Browsers with a file save picker can write incrementally to disk. Choose a different name from the original. Browsers without a picker use an in-memory download limited to inputs of 256 MiB or smaller. Use current desktop Chrome or Edge for larger inputs.
 - For offline use keep `index.html`, the adjacent JavaScript files and the `vendor` directory together. The bundled [Mediabunny library](vendor/README.md) reads encoded packets and writes the new MP4 locally.
 
+### Saving edit decisions
+
+Choose **Download cuts.json** to save the keep and removal times, reasons and confidence values. The file contains no video or audio. Keep the original video with the JSON file so the optional CLI can apply the same cuts later.
+
+- **Save picker available** — choose the folder and filename, then confirm. Dismissing the picker leaves your timeline unchanged and does not trigger a second download.
+- **No save picker** — the editor asks for confirmation. **Download** uses your browser’s download settings. On devices that support file sharing, **Share** opens the system share sheet. Choose **Save to Files** on iPhone or iPad to select a folder.
+- **Cancel** — closes the prompt without writing a file. If a write fails, check the error message and retry with another destination.
+
+The 256 MiB fallback limit applies only to in-memory MP4 export. It does not apply to scanning, timeline editing or JSON downloads. Large files still depend on device memory, browser codec support and readable video metadata.
+
 ### I-frame markers
 
 Manual selections and analysis suggestions snap to keyframes even when the overlay is hidden. Suggestions whose endpoints snap to the same boundary are skipped. Click **Show Key Frames** to display blue ticks at the video track’s seekable sync samples. Click **Hide Key Frames** to remove the overlay without changing your edits. Ticks can overlap on long clips. The local reader supports ordinary non-fragmented MP4/MOV files with simple edit lists. An intra-coded picture that is not marked as a random access point does not get a tick.
 
-### Optional CLI Smart Cut
+## Optional command-line export
 
-Open **Optional CLI export** and select **Use Smart Cut in cuts.json and CLI** before downloading the cut list, then use `clip.py`. Alternatively, run this command on an existing cut list.
+You can finish an edit entirely in the browser. Use [`clip.py`](clip.py) if you want an edit decision list (EDL), separate segment files, repeatable exports, or a way to process a large file when your browser cannot save directly to disk.
 
-```bash
-python3 clip.py input.mp4 cuts.json --smart-cut --out output.mp4
-```
+### Set up once
 
-Browser selections stay aligned to I-frames in both modes. For external cut lists, Smart Cut rounds both endpoints to the nearest frame. It copies complete GOPs, encodes partial GOPs at CRF 16, and trims and re-encodes audio to AAC. Short selections can require encoding every frame. The CLI checks decoded frame timestamps and count before replacing the output. Allow temporary disk space for the selected video and the final MP4. The default mode remains stream copy unless the cut list contains `"export_mode": "smart"` or the CLI flag is set.
-
-Use a single constant-rate, closed-GOP H.264 or HEVC video track with 8- or 10-bit 4:2:0 pixels, no rotation and at most one audio track. Tracks must start at zero. FFmpeg needs the corresponding libx264 or libx265 encoder. Smart Cut outputs MP4 and EDL, omits auxiliary tracks and does not support `--keep-segments`. Camera metadata and HDR metadata may be lost. Check playback in your target editor, especially with changes in codec parameters at joins.
-
-## Optional CLI
+1. Install Python 3.8 or later and FFmpeg, including FFprobe. The script uses only the Python standard library. On macOS with Homebrew use `brew install ffmpeg`. On Ubuntu use `sudo apt install ffmpeg`. On Windows use a build from [FFmpeg](https://ffmpeg.org/download.html) and add its `bin` folder to your PATH.
+2. In the editor, select **Download cuts.json**. Put that file, the original video and `clip.py` in one folder. If you edited on a phone, transfer both the JSON and the unchanged source video to your computer.
+3. Open a terminal in that folder and check the tools. On Windows you can substitute `py -3` for `python3`.
 
 ```bash
-python3 clip.py input.mp4 cuts.json
-# output: input_cut.mp4  +  input_cut.edl
+python3 --version
+ffmpeg -version
+ffprobe -version
+python3 clip.py --help
 ```
 
-Options:
+### Choose an export mode
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--out output.mp4` | `input_cut.mp4` | Output file path |
-| `--keep-segments` | off | Retain intermediate per-segment files |
+The web editor saves a mode-neutral cut list. Its **Export Smart Cut** button only affects the MP4 created in the browser. For the CLI, choose the mode when running the command. Replace `input.mp4` with your actual filename and quote paths containing spaces.
 
-The script also writes a **CMX3600 EDL** file (`.edl`) that you can import directly into DaVinci Resolve or Adobe Premiere.
+| Goal | Command |
+|---|---|
+| Copy video and audio without re-encoding | `python3 clip.py input.mp4 cuts.json` |
+| Name the output | `python3 clip.py "My trip.mp4" cuts.json --out highlights.mp4` |
+| Also keep individual source segments | `python3 clip.py input.mp4 cuts.json --out highlights.mp4 --keep-segments` |
+| Use Smart Cut with AAC audio | `python3 clip.py input.mp4 cuts.json --smart-cut --out highlights.mp4` |
 
-### Requirements
+**Stream copy** is the CLI default. FFprobe reads keyframe timestamps. The script merges overlapping keep ranges, moves each start back to the preceding keyframe if necessary, merges any resulting overlaps and joins the copied segments. For example, if the previous keyframe is at 3 seconds, a requested start at 3.52 seconds moves to 3 seconds. Ends inside a group of pictures (GOP) can include extra frames due to decoding order. The browser already aligns selections to keyframes.
 
-- **Python 3.8+** (stdlib only — no pip installs needed)
-- **ffmpeg** and **ffprobe** in your `$PATH`
-  - macOS: `brew install ffmpeg`
-  - Ubuntu: `apt install ffmpeg`
-  - Windows: download from [ffmpeg.org](https://ffmpeg.org/download.html)
+**CLI Smart Cut** rounds endpoints to the nearest frame, copies complete GOPs, encodes partial GOPs at CRF 16 and re-encodes audio to 192 kbps AAC. This matters most for externally edited cut lists with boundaries between keyframes. A short selection might require encoding all its frames. The script checks the output frame count and timestamps before replacing the destination. Older cut lists containing `"export_mode": "smart"` also enable this mode.
 
----
+Smart Cut requires MP4 output, one constant-rate closed-GOP H.264 or HEVC video track with 8- or 10-bit 4:2:0 pixels, no rotation and at most one audio track. Tracks must start at zero. FFmpeg needs the corresponding libx264 or libx265 encoder. Smart Cut omits auxiliary tracks and cannot be combined with `--keep-segments`. Camera and HDR metadata may be lost.
 
-## How the lossless CLI works
+### Find and verify the output
 
-Traditional video editors re-encode footage every time you export, which degrades quality and takes minutes even for short clips.
-
-**Lossless Clip** uses `ffmpeg -c copy` (stream copy) to extract segments without touching a single pixel. The key steps are:
-
-1. **Keyframe snapping** — `ffprobe` scans the file for keyframe (I-frame) timestamps. Each cut start is snapped backward to the nearest prior keyframe so the resulting file decodes correctly from the first frame.
-2. **Stream copy** — `ffmpeg -ss … -to … -c copy` extracts each segment in milliseconds; no decoder or encoder is invoked.
-3. **Concat demuxer** — segments are joined with `ffmpeg -f concat -c copy`, again without re-encoding.
-4. **EDL output** — the same cut list is written as a CMX3600 EDL so you can refine the edit in a full NLE if needed. Non-drop timecodes use the source average frame rate. Variable-frame-rate sources may drift.
-
-Cut boundaries are approximate. End points inside a GOP may include additional frames due to decode order. If your requested cut point falls between keyframes, the start is shifted backward by up to one GOP (typically 0–2 seconds at standard settings). The CLI logs any such adjustments: `snapped 3.52s → 3.00s`.
-
----
-
-## AI detectors
-
-| Detector | Method | Flag condition |
-|----------|--------|----------------|
-| **Blur** | Laplacian variance of greyscale frame | Variance < 50 |
-| **Shake** | Mean absolute luminance diff between consecutive frames | Diff > 30 |
-| **Exposure** | Mean luminance of frame | Mean < 30 (dark) or > 220 (blown out) |
-| **Scene change** | Frame diff > 80 | Marked as boundary (yellow line), not removed |
-| **Silence** | Web Audio API RMS < 0.01 for > 3 s | Flagged as "dead air" |
-
-All detectors run entirely in the browser — no data leaves your machine.
-
----
-
-## Experimental Deep Analyze
-
-Keep `quality.js` and `quality-model.js` beside `index.html`. The browser evaluates a three-hidden-layer neural network on multiscale luminance differences from 12 native-resolution patches per sampled frame. A majority of at least four informative patches must agree with a model score of 0.9 or higher. The displayed neural percentage is the share of agreeing patches, not a calibrated probability.
-
-The model was trained on synthetic textures and contours. Review suggestions carefully, especially on grainy footage or intentional soft focus. Flat frames and videos smaller than 48 pixels on either side use standard checks only. The model does not assess composition or motion over time.
-
-Run `python3 train_quality.py` with NumPy and OpenCV to regenerate the weights. Run `python3 deep_checks.py` with Playwright, Chrome and FFmpeg to compare both modes.
+- With `input.mp4`, the default output is `input_cut.mp4` and `input_cut.edl` next to the original. With `--out highlights.mp4`, the EDL is `highlights.edl` and retained segments go in `highlights_segments/`.
+- Use a new output name to avoid replacing an earlier export. Allow temporary disk space for the selected media and final file. Review the joins and audio sync before deleting any originals.
+- The CMX3600 EDL uses non-drop timecodes based on the source average frame rate. Variable-frame-rate footage may drift when imported into an editor.
 
 ## Sample files
 

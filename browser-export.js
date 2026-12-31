@@ -47,7 +47,7 @@ async function writeLocalMp4(file, ranges, duration, smart, target, signal, prog
     async function keyAt(time) {
       const key = await vSink.getKeyPacket(time + epsilon, {verifyKeyPackets: true});
       if (!key || Math.abs(key.timestamp - time) > epsilon) {
-        throw Error('A cut does not match a verified key frame. Try the CLI fallback.');
+        throw Error('A cut does not match a verified key frame. Choose another boundary or download cuts.json.');
       }
       return key;
     }

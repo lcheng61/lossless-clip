@@ -139,8 +139,8 @@ def check(page, root):
         page.click("#btn-undo")
         assert page.evaluate("state.segments") == before
         assert page.locator(".seg-toggle").nth(1).inner_text() == "Remove"
-        page.locator("#export-section details").evaluate("el => el.open = true")
-        assert "Segment 1" in page.inner_text("#ffmpeg-code-block")
+        assert page.locator("#export-section details").count() == 0
+        assert page.is_enabled("#export-lossless")
         page.keyboard.press("Meta+z")
         assert page.evaluate("buildKeepList()") == [{"start": 0, "end": 4}]
         assert page.locator(".seg-toggle").count() == 1
@@ -158,8 +158,6 @@ def check(page, root):
         mark(.5)
         mark(1)
         assert page.locator(".seg-toggle").count() == 2
-        page.locator("#smart-cut").check()
-        assert "--smart-cut" in page.inner_text("#ffmpeg-code-block")
         page.evaluate('window.showSaveFilePicker = undefined')
         page.click("#btn-download-json")
         page.click('#cuts-dialog [value="cancel"]')
@@ -168,8 +166,7 @@ def check(page, root):
         with page.expect_download() as info:
             page.click('#cuts-dialog [value="download"]')
         data = json.loads(info.value.path().read_text())
-        assert data["export_mode"] == "smart"
-        page.locator("#smart-cut").uncheck()
+        assert "export_mode" not in data
         assert data["keep"] == [{"start": 0, "end": 2}], data
         page.click("#btn-undo")
         assert page.is_enabled("#btn-redo")
