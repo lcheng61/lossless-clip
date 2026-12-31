@@ -76,6 +76,21 @@
     cursor: pointer; font: inherit; text-decoration: underline;
   }
 
+  .folder-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .folder-row[hidden] { display: none; }
+  #batch-controls { flex: 1 1 460px; min-width: 0; }
+  #video-list {
+    flex: 1 1 210px; min-width: 0; max-width: 100%; font: inherit;
+    color: var(--text); background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 8px; min-height: 44px; font-size: 16px;
+  }
+  #destination-label { overflow-wrap: anywhere; min-width: 0; }
+  .destination { margin-bottom: 14px; }
+  @media (max-width: 600px) {
+    #video-list { flex-basis: 100%; }
+    #batch-controls { justify-content: space-between; }
+  }
+
   /* ── Buttons ── */
   .btn {
     display: inline-flex; align-items: center; gap: 6px;
@@ -332,7 +347,18 @@
       <p><span class="desktop-only"><strong>Drop a video here</strong> or </span><button class="btn-link" id="browse-btn"><span class="desktop-only">browse to open</span><span class="touch-only">Open a video</span></button></p>
       <p style="font-size:11px;margin-top:2px">MP4 or MOV · H.264 or HEVC · stays on your device</p>
     </div>
-    <input type="file" id="file-input" accept="video/*">
+    <input type="file" id="file-input" accept="video/*" multiple>
+  </div>
+
+  <div class="folder-row">
+    <input type="file" id="folder-input" webkitdirectory multiple hidden>
+    <button class="btn btn-ghost" id="open-folder">Open source folder</button>
+    <div id="batch-controls" class="folder-row" hidden>
+      <select id="video-list" aria-label="Choose a video"></select>
+      <button id="previous-video" class="btn btn-ghost">Previous</button>
+      <span id="batch-count" class="label" aria-live="polite"></span>
+      <button id="next-video" class="btn btn-ghost">Next</button>
+    </div>
   </div>
 
   <!-- ── Preview + analyze ── -->
@@ -409,6 +435,11 @@
   <div id="export-section">
     <div class="card">
       <div class="section-title">Export</div>
+      <div class="folder-row destination">
+        <button id="choose-destination" class="btn btn-ghost">Choose export folder</button>
+        <button id="clear-destination" class="btn btn-ghost" hidden>Ask each time</button>
+        <span id="destination-label" class="label" role="status"></span>
+      </div>
       <div class="export-grid">
         <div class="export-btn-wrap">
           <button class="btn btn-primary" id="export-smart">Export Smart Cut</button>
@@ -514,14 +545,95 @@ dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-ove
 dropZone.addEventListener('drop', (e) => {
   e.preventDefault();
   dropZone.classList.remove('drag-over');
-  const file = e.dataTransfer.files[0];
-  if (file && file.type.startsWith('video/')) loadVideo(file);
-  else showToast('Please drop a video file.');
+  openVideos(e.dataTransfer.files);
 });
 
 fileInput.addEventListener('change', () => {
-  if (fileInput.files[0]) loadVideo(fileInput.files[0]);
+  if (fileInput.files.length) openVideos(fileInput.files);
 });
+
+const folderInput = document.getElementById('folder-input');
+const openFolder = document.getElementById('open-folder');
+const playlist = document.getElementById('video-list');
+const batchControls = document.getElementById('batch-controls');
+const previousVideo = document.getElementById('previous-video');
+const nextVideo = document.getElementById('next-video');
+const drafts = new WeakMap();
+let batch = [];
+
+function canSwitchVideo() {
+  if (!saving && !state.analyzing) return true;
+  showToast('Wait for analysis or export to finish before switching videos.');
+  return false;
+}
+
+function selectVideo(index) {
+  if (!canSwitchVideo()) {
+    playlist.selectedIndex = batch.indexOf(state.videoFile);
+    return;
+  }
+  if (!batch[index]) return;
+  playlist.selectedIndex = index;
+  previousVideo.disabled = index === 0;
+  nextVideo.disabled = index === batch.length - 1;
+  document.getElementById('batch-count').textContent = `${index + 1} of ${batch.length}`;
+  loadVideo(batch[index]);
+}
+
+function openVideos(files, folder = false) {
+  if (!canSwitchVideo()) return;
+  const items = Array.from(files).filter(file => folder
+    ? /\.(mp4|mov|m4v)$/i.test(file.name) && !file.name.startsWith('.')
+    : file.type.startsWith('video/') || /\.(mp4|mov|m4v)$/i.test(file.name));
+  if (!items.length) return showToast('No MP4 or MOV videos found.');
+  const label = file => file.webkitRelativePath || file.name;
+  const order = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+  batch = items.sort((a, b) => order.compare(label(a), label(b)));
+  playlist.replaceChildren();
+  for (const file of batch) playlist.add(new Option(label(file)));
+  batchControls.hidden = !folder && batch.length === 1;
+  selectVideo(0);
+}
+
+if (!('webkitdirectory' in folderInput)) {
+  folderInput.removeAttribute('webkitdirectory');
+  folderInput.accept = 'video/*';
+  openFolder.textContent = 'Open multiple videos';
+}
+openFolder.addEventListener('click', () => {
+  if (canSwitchVideo()) folderInput.click();
+});
+folderInput.addEventListener('change', () => {
+  if (folderInput.files.length) openVideos(folderInput.files, true);
+  folderInput.value = '';
+});
+playlist.addEventListener('change', () => selectVideo(playlist.selectedIndex));
+previousVideo.addEventListener('click', () => selectVideo(playlist.selectedIndex - 1));
+nextVideo.addEventListener('click', () => selectVideo(playlist.selectedIndex + 1));
+
+const chooseDestination = document.getElementById('choose-destination');
+const clearDestination = document.getElementById('clear-destination');
+const destinationLabel = document.getElementById('destination-label');
+let destination = null;
+function setDestination(folder) {
+  destination = folder;
+  clearDestination.hidden = !folder;
+  chooseDestination.hidden = !window.showDirectoryPicker;
+  chooseDestination.textContent = folder ? 'Change export folder' : 'Choose export folder';
+  destinationLabel.textContent = folder ? `MP4 destination: ${folder.name}`
+    : window.showSaveFilePicker ? 'Choose a destination for each export.'
+    : 'This browser uses its download settings for MP4 files.';
+}
+setDestination(null);
+chooseDestination.addEventListener('click', async () => {
+  try {
+    const folder = await window.showDirectoryPicker({mode: 'readwrite', id: 'clip-output'});
+    setDestination(folder);
+  } catch (error) {
+    if (error.name !== 'AbortError') showToast('Cannot use that folder. ' + error.message, 5000);
+  }
+});
+clearDestination.addEventListener('click', () => setDestination(null));
 
 const keyToggle = document.getElementById('key-toggle');
 const keyStatus = document.getElementById('key-status');
@@ -623,12 +735,9 @@ function toggleSegment(index) {
 }
 
 function loadVideo(file) {
-  if (saving) return showToast('Finish or cancel the export first.');
+  if (keyTimes && state.videoFile) drafts.set(state.videoFile, timelineSnapshot());
+  const draft = drafts.get(file);
   saveStatus.textContent = defaultSaveStatus;
-  if (state.analyzing) {
-    showToast('Wait for analysis to finish before opening another video.');
-    return;
-  }
   resetPreview();
   if (previewVideo.src) URL.revokeObjectURL(previewVideo.src);
   analysisStatus.textContent = 'Loading video…';
@@ -665,19 +774,24 @@ function loadVideo(file) {
     analysisStatus.textContent = 'Reading I-frames…';
     try {
       const times = await syncTimes(file);
-      if (state.videoFile !== file) return;
+      if (previewVideo.src !== url) return;
       const valid = times.filter(t => Number.isFinite(t) && t >= 0 && t < state.duration);
       if (!valid.length) throw new Error('No sync samples');
       keyTimes = valid;
       keyToggle.disabled = deepBtn.disabled = analyzeBtn.disabled = false;
       analysisStatus.textContent = 'Ready to analyze.';
     } catch {
-      if (state.videoFile !== file) return;
+      if (previewVideo.src !== url) return;
       analysisStatus.textContent = 'Playback only. Cannot verify I-frames. Use a non-fragmented MP4 or MOV.';
       return;
     }
     // Show timeline immediately with the whole clip as one keep segment
-    if (!state.segments.length) {
+    if (draft) {
+      state.segments = draft.segments;
+      state.sceneBoundaries = draft.scenes;
+      analysisStatus.textContent = draft.status;
+      renderSegmentList();
+    } else if (!state.segments.length) {
       state.segments = [{ start: 0, end: state.duration, reason: 'full', confidence: 1, keep: true }];
     }
     timelineSec.style.display = 'block';
@@ -1392,6 +1506,7 @@ async function exportLocal(smart) {
   saving = new AbortController();
   previewVideo.pause();
   losslessBtn.disabled = smartBtn.disabled = analyzeBtn.disabled = deepBtn.disabled = true;
+  chooseDestination.disabled = clearDestination.disabled = true;
   cancelSave.hidden = false;
   saveStatus.textContent = 'Preparing your MP4…';
   let percent = -1;
@@ -1402,11 +1517,12 @@ async function exportLocal(smart) {
         if (next <= percent) return;
         percent = next;
         saveStatus.textContent = `Exporting the selected edit locally · ${percent}%`;
-      }) ?? defaultSaveStatus;
+      }, destination) ?? defaultSaveStatus;
   } catch (error) {
     saveStatus.textContent = saving.signal.aborted
       ? 'MP4 export stopped.' : 'MP4 export failed. ' + error.message;
   } finally {
+    chooseDestination.disabled = clearDestination.disabled = false;
     cancelSave.hidden = true;
     saving = null;
     analyzeBtn.disabled = deepBtn.disabled = false;
@@ -1482,6 +1598,7 @@ btnDownloadJson.addEventListener('click', async () => {
   try {
     if (window.showSaveFilePicker) {
       const handle = await window.showSaveFilePicker({
+        ...(destination ? {startIn: destination} : {}),
         suggestedName: file.name,
         types: [{description: 'JSON cut list', accept: {'application/json': ['.json']}}],
         excludeAcceptAllOption: true,

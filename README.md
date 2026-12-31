@@ -14,6 +14,15 @@
 6. Click **Cut the clip** and **Play clean clip** below the video to play the green sections directly from the source. The full timeline stays visible with 50% black shading on removed ranges. Scrubbing over those ranges also dims the picture. **Uncut the clip** restores the full editing view with your selections intact. Playback skips removed footage. A shadow fades in during slower seeks, which can still pause playback at joins. Your source file stays unchanged.
 7. Choose **Export Smart Cut** for precise audio trims with AAC re-encoding. Choose **Export Lossless MP4** to copy video and AAC audio. **Download cuts.json** saves edit decisions without exporting media. Choose a destination in the save picker where supported. Otherwise confirm a browser download or use **Share → Save to Files** on supported Apple devices.
 
+## Work through a folder
+
+1. Choose **Open source folder**. The editor lists MP4, MOV and M4V files, including subfolders, in natural filename order. The first video opens automatically. You can also select several files in the regular file picker.
+2. Use the video menu or **Previous** and **Next** to switch clips. Each video keeps its own timeline selections while you work through the current list. Undo and redo history resets when switching. Save a cut list before replacing the batch or reloading the page.
+3. Under **Export**, choose **Choose export folder** and grant write access. Each MP4 export saves the current video directly there. For example, exporting `clip.mp4` twice creates `clip_cut.mp4` and `clip_cut (2).mp4`. This also avoids collisions between matching names in different subfolders.
+4. Finish the export, then move to the next clip. You choose what to edit and export for each file. **Change export folder** selects another destination and **Ask each time** restores individual save prompts. Downloading `cuts.json` still requires confirmation.
+
+The destination is remembered for the current page session. When folder access is unavailable, use multiple file selection and your browser’s individual save or download controls. All file processing stays local.
+
 ## Analyze or Deep Analyze?
 
 **Neither scan requires an installation.** The page includes the JavaScript and model weights. Your browser reads the selected file locally, draws frames to a canvas and checks audio with Web Audio. The editor does not upload your footage or send frames to an AI service. You do not need an API key, a separate model download, Python or FFmpeg.
@@ -148,7 +157,7 @@ python3 clip.py my_video.mp4 sample/cuts.json
 
 ## Tests
 
-Run `python3 -B -m unittest -v` with FFmpeg (including libx264 and AAC) and FFprobe installed. For the browser checks, install Playwright for Python in a virtual environment and run `python3 -B browser_checks.py` with Google Chrome installed. Run `python3 -B deep_checks.py` and `python3 -B export_checks.py` for neural and browser export tests. For responsive layout, touch and rotation checks, install Playwright WebKit and run `python3 -B mobile_checks.py` with Chrome and WebKit. The tests generate synthetic media and use FFmpeg as an independent reference.
+Run `python3 -B -m unittest -v` with FFmpeg (including libx264 and AAC) and FFprobe installed. For the browser checks, install Playwright for Python in a virtual environment and run `python3 -B browser_checks.py` with Google Chrome installed. Run `python3 -B deep_checks.py` and `python3 -B export_checks.py` for neural and browser export tests. For responsive layout, touch and rotation checks, install Playwright WebKit and run `python3 -B mobile_checks.py` with Chrome and WebKit. Run `python3 -B folder_checks.py` to check folder selection, draft restoration and output naming in Chrome. The tests generate synthetic media and use FFmpeg as an independent reference.
 
 ## License
 

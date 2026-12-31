@@ -124,16 +124,36 @@ async function writeLocalMp4(file, ranges, duration, smart, target, signal, prog
   }
 }
 
+// A folder selection authorizes new outputs, never replacing an earlier edit.
+async function newOutputFile(folder, name, signal) {
+  const base = name.slice(0, -4);
+  for (let n = 1; n <= 10000; n++) {
+    signal.throwIfAborted();
+    const candidate = n === 1 ? name : `${base} (${n}).mp4`;
+    try {
+      await folder.getFileHandle(candidate);
+    } catch (error) {
+      if (error.name === 'TypeMismatchError') continue;
+      if (error.name !== 'NotFoundError') throw error;
+      const handle = await folder.getFileHandle(candidate, {create: true});
+      if (!(await handle.getFile()).size) return handle;
+    }
+  }
+  throw Error('Choose a different export folder.');
+}
+
 // Stage writes until the muxer succeeds. Cancelling a StreamTarget can
 // close its stream, so never give it ownership of the underlying file.
-async function saveLocalMp4(file, ranges, duration, smart, signal, progress) {
+async function saveLocalMp4(file, ranges, duration, smart, signal, progress, folder = null) {
   const name = file.name.replace(/\.[^.]+$/, '') + '_cut.mp4';
-  let writable;
+  let writable, created;
   try {
     let target;
-    if (window.showSaveFilePicker) {
+    if (folder || window.showSaveFilePicker) {
       let handle;
-      try {
+      if (folder) {
+        created = handle = await newOutputFile(folder, name, signal);
+      } else try {
         handle = await window.showSaveFilePicker({
           suggestedName: name, types: [{description: 'MP4 video', accept: {'video/mp4': ['.mp4']}}],
         });
@@ -160,7 +180,9 @@ async function saveLocalMp4(file, ranges, duration, smart, signal, progress) {
     if (writable) {
       await writable.close();
       writable = null;
-      return 'MP4 saved.';
+      const message = created ? `Saved ${folder.name}/${created.name}` : 'MP4 saved.';
+      created = null;
+      return message;
     }
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([target.buffer], {type: 'video/mp4'}));
@@ -170,5 +192,13 @@ async function saveLocalMp4(file, ranges, duration, smart, signal, progress) {
     return 'MP4 download started.';
   } finally {
     if (writable) await writable.abort().catch(() => {});
+    if (created) {
+      try {
+        const current = await folder.getFileHandle(created.name);
+        if (await current.isSameEntry(created) && !(await current.getFile()).size) {
+          await folder.removeEntry(created.name);
+        }
+      } catch { /* Permission may have been revoked during export. */ }
+    }
   }
 }
