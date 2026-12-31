@@ -1,6 +1,6 @@
 # Lossless Clip
 
-**Lossless Clip** analyzes and edits local footage in your browser. Open a supported video, mark the parts to remove, preview the result, and click **Export Lossless MP4**. The video stays on your device. No Python, FFmpeg, browser extension or account is required for browser export.
+**Lossless Clip** analyzes and edits local footage in your browser. Open a supported video, mark the parts to remove, preview the result, and click **Export Smart Cut**. The video stays on your device. No Python, FFmpeg, browser extension or account is required for browser export.
 
 ---
 
@@ -9,10 +9,14 @@
 1. Open **https://lcheng61.github.io/lossless-clip/**
 2. Open a non-fragmented MP4 or MOV with readable sync samples. Other browser-decodable files are playback-only when the editor cannot verify keyframes.
 3. Optionally choose **Analyze** or **Deep Analyze** for suggestions. Either scan replaces manual edits on success and samples one frame per second.
-4. Move the pointer over the timeline to scrub. The preview stays paused on the frame under the pointer. Click once to mark the start, then click again to mark the end. Both ends snap to the nearest seekable I-frame or file edge. Select two distinct boundaries to turn the range red. Press **Esc** to cancel a pending selection.
+4. Drag one finger horizontally on the timeline or move the mouse over it to scrub. The preview stays paused on the frame under the pointer. Tap or click once to mark the start, then again to mark the end. Both ends snap to the nearest seekable I-frame or file edge. Select two distinct boundaries to turn the range red. Tap **Cancel selection** or press **Esc** to cancel a pending selection.
 5. Click a red range to restore it to green. Use **Undo**, **⌘Z** or **Ctrl+Z** to reverse up to 100 selections, toggles or analysis changes. Use **Redo**, **⌘⇧Z**, **Ctrl+Shift+Z** or **Ctrl+Y** to reapply undone edits. A new edit clears redo history. Opening a video clears both histories.
 6. Click **Cut the clip** and **Play clean clip** below the video to play the green sections directly from the source. The full timeline stays visible with 50% black shading on removed ranges. Scrubbing over those ranges also dims the picture. **Uncut the clip** restores the full editing view with your selections intact. Playback skips removed footage. A shadow fades in during slower seeks, which can still pause playback at joins. Your source file stays unchanged.
-7. Choose **Export Lossless MP4** to copy video and AAC audio. Choose **Export Smart Cut** for precise audio trims with AAC re-encoding. **Download cuts.json** saves edit decisions without exporting media.
+7. Choose **Export Smart Cut** for precise audio trims with AAC re-encoding. Choose **Export Lossless MP4** to copy video and AAC audio. **Download cuts.json** saves edit decisions without exporting media.
+
+### iPhone and iPad
+
+Tap **Open a video**. Drag horizontally to preview frames without making edits. Lift your finger to leave the preview paused, or swipe vertically to scroll the page. You can scrub between the first and second taps without losing the start point. Tap a red region to restore it. Rotate to landscape for a side-by-side preview and timeline when there is enough space.
 
 ### Browser export
 
@@ -130,7 +134,7 @@ python3 clip.py my_video.mp4 sample/cuts.json
 
 ## Tests
 
-Run `python3 -B -m unittest -v` with FFmpeg (including libx264 and AAC) and FFprobe installed. For the browser checks, install Playwright for Python in a virtual environment and run `python3 -B browser_checks.py` with Google Chrome installed. Run `python3 -B deep_checks.py` and `python3 -B export_checks.py` for neural and browser export tests. The tests generate synthetic media and use FFmpeg as an independent reference.
+Run `python3 -B -m unittest -v` with FFmpeg (including libx264 and AAC) and FFprobe installed. For the browser checks, install Playwright for Python in a virtual environment and run `python3 -B browser_checks.py` with Google Chrome installed. Run `python3 -B deep_checks.py` and `python3 -B export_checks.py` for neural and browser export tests. For responsive layout, touch and rotation checks, install Playwright WebKit and run `python3 -B mobile_checks.py` with Chrome and WebKit. The tests generate synthetic media and use FFmpeg as an independent reference.
 
 ## License
 

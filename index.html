@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Lossless Clip — AI-assisted video editing</title>
 <style>
   :root {
@@ -220,9 +220,101 @@
   .divider { border: none; border-top: 1px solid var(--border); margin: 4px 0; }
   .empty-state { text-align: center; color: var(--muted); padding: 24px; }
 
-  @media (max-width: 540px) {
-    .seg-row { flex-wrap: wrap; }
-    .export-grid { grid-template-columns: 1fr; }
+  .editor, .video-panel, .analysis-panel { display: contents; }
+  #timeline-canvas {
+    touch-action: pan-y pinch-zoom;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  #timeline-hint { text-transform: none; letter-spacing: normal; }
+  #timeline-clock { color: var(--text); letter-spacing: normal; }
+  #file-name-label { overflow-wrap: anywhere; }
+  #key-status:empty { display: none; }
+  #clean-play { margin-top: 10px; }
+  .touch-only { display: none; }
+  @media (any-pointer: coarse), (max-width: 700px) {
+    :root { --muted: #aaaab4; }
+    body { -webkit-text-size-adjust: 100%; }
+    .app {
+      gap: 12px; padding: max(12px, env(safe-area-inset-top))
+        max(12px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom))
+        max(12px, env(safe-area-inset-left));
+    }
+    header { padding: 0; }
+    header h1 { font-size: 1.35rem; }
+    header p { font-size: 13px; }
+    #drop-zone { padding: 10px 14px; gap: 10px; }
+    #drop-zone .desktop-only { display: none; }
+    .touch-only { display: inline; }
+    #browse-btn { font-size: 16px; font-weight: 600; text-decoration: none; }
+    .card, .video-panel, .analysis-panel {
+      background: var(--surface); padding: 12px; border: 1px solid var(--border);
+      border-radius: 12px; min-width: 0;
+    }
+    .editor:not(.loaded) { display: none; }
+    .editor.loaded { display: flex; flex-direction: column; gap: 12px; }
+    .loaded #preview-section, .loaded #preview-section > .card { display: contents !important; }
+    .video-panel, .analysis-panel { display: block; }
+    .analysis-panel { order: 3; }
+    .analysis-panel .divider { display: none; }
+    .analysis-panel .label { flex-basis: 100%; }
+    #file-name-label {
+      white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+      text-transform: none; letter-spacing: normal; margin-bottom: 8px;
+    }
+    #preview-section video { max-height: 36vh; max-height: 36svh; }
+    .btn, .seg-toggle, summary, #export-section label {
+      min-height: 44px; font-size: 14px; touch-action: manipulation;
+    }
+    summary { line-height: 44px; }
+    #export-section label { display: flex; gap: 10px; align-items: center; }
+    #smart-cut { width: 20px; height: 20px; }
+    .btn { justify-content: center; padding: 8px 10px; white-space: normal; }
+    .btn-primary { color: #081726; background: #8cbfea; font-weight: 650; }
+    .analysis-panel .btn { flex: 1; }
+    #clean-play { width: 100%; }
+    #timeline-hint { min-height: 3em; line-height: 1.5; }
+    #timeline-canvas { height: 76px; }
+    .timeline-tools {
+      display: grid !important;
+      grid-template-columns: repeat(4, minmax(0,1fr));
+    }
+    .timeline-legend, #key-status { grid-column: 1 / -1; }
+    .timeline-legend { margin: 0 0 4px; gap: 6px 12px; }
+    #key-status { order: 4; }
+    #btn-undo { grid-row: 2; grid-column: 1; }
+    #btn-redo { grid-row: 2; grid-column: 2; }
+    #key-toggle { grid-row: 2; grid-column: 3; }
+    #cut-preview, #cancel-mark { grid-row: 2; grid-column: 4; }
+    .seg-toggle { min-width: 80px; }
+    .seg-row { padding: 8px; }
+    .export-btn-wrap .label { font-size: 12px; }
+    #toast { bottom: max(16px, env(safe-area-inset-bottom)); left: 12px; right: 12px; text-align: center; }
+  }
+  @media (max-width: 640px), (any-pointer: coarse) and (orientation: landscape) and (max-width: 1150px) {
+    .timeline-tools { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    #key-toggle { grid-row: 3; grid-column: 1; }
+    #cut-preview, #cancel-mark { grid-row: 3; grid-column: 2; }
+    .timeline-tools .btn { padding: 6px; font-size: 13px; }
+    .seg-row { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
+    .seg-time { grid-column: 1; min-width: 0; }
+    .seg-toggle { grid-column: 2; grid-row: 1 / 4; }
+    .seg-reason { grid-column: 1; }
+    .seg-badge { display: none; }
+    .seg-conf:empty { display: none; }
+    .export-grid { grid-template-columns: 1fr; gap: 14px; }
+  }
+  @media (any-pointer: coarse) and (orientation: landscape) and (min-width: 560px) {
+    .app { max-width: 1280px; }
+    .editor.loaded {
+      display: grid; grid-template-columns: minmax(0,1.15fr) minmax(260px,1fr);
+      align-items: start;
+    }
+    .video-panel { grid-column: 1; }
+    #timeline-section { grid-column: 2; min-width: 0; }
+    .analysis-panel { grid-column: 1 / -1; }
+    #preview-section video { max-height: 62vh; max-height: 62svh; }
+    #timeline-section .card { padding: 10px; }
+    #timeline-canvas { height: 60px; }
   }
 </style>
 </head>
@@ -243,20 +335,24 @@
       <line x1="12" y1="3" x2="12" y2="15"/>
     </svg>
     <div>
-      <p><strong>Drop a video here</strong> or <button class="btn-link" id="browse-btn">browse to open</button></p>
+      <p><span class="desktop-only"><strong>Drop a video here</strong> or </span><button class="btn-link" id="browse-btn"><span class="desktop-only">browse to open</span><span class="touch-only">Open a video</span></button></p>
       <p style="font-size:11px;margin-top:2px">MP4 or MOV · H.264 or HEVC · stays on your device</p>
     </div>
     <input type="file" id="file-input" accept="video/*">
   </div>
 
   <!-- ── Preview + analyze ── -->
+  <div class="editor">
   <div id="preview-section">
     <div class="card">
+      <div class="video-panel">
       <div class="section-title" id="file-name-label">Video</div>
       <div class="video-frame">
-        <video id="preview-video" controls preload="metadata"></video>
+        <video id="preview-video" playsinline controls preload="metadata"></video>
       </div>
         <button class="btn btn-primary" id="clean-play" hidden>▶ Play clean clip</button>
+      </div>
+      <div class="analysis-panel">
       <hr class="divider" style="margin: 16px 0;">
       <div class="row">
         <button class="btn btn-primary" id="analyze-btn">
@@ -275,6 +371,8 @@
     </div>
   </div>
 
+  </div>
+
   <!-- ── Timeline ── -->
   <div id="timeline-section">
     <div class="card">
@@ -283,7 +381,7 @@
         <div id="timeline-hint" role="status" style="font-weight:400;font-size:13px;margin-top:8px"></div>
       </div>
       <canvas id="timeline-canvas" height="60"></canvas>
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:8px">
+      <div class="timeline-tools" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:8px">
         <div class="timeline-legend">
           <div class="legend-item"><div class="legend-dot" style="background:var(--good)"></div> Keep</div>
           <div class="legend-item"><div class="legend-dot" style="background:var(--danger)"></div> Remove</div>
@@ -297,9 +395,12 @@
         <button class="btn btn-ghost" id="btn-redo" disabled
                 aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
                 title="Redo timeline edit (⌘⇧Z, Ctrl+Shift+Z or Ctrl+Y)">↷ Redo</button>
+        <button class="btn btn-ghost" id="cancel-mark" hidden>Cancel selection</button>
         <button class="btn btn-primary" id="cut-preview" aria-pressed="false" disabled>Cut the clip</button>
       </div>
     </div>
+  </div>
+
   </div>
 
   <!-- ── Segment list ── -->
@@ -316,12 +417,12 @@
       <div class="section-title">Export</div>
       <div class="export-grid">
         <div class="export-btn-wrap">
-          <button class="btn btn-primary" id="export-lossless">Export Lossless MP4</button>
-          <div class="label">Copy video and whole AAC packets. Audio cuts are approximate.</div>
+          <button class="btn btn-primary" id="export-smart">Export Smart Cut</button>
+          <div class="label">Copy video and trim audio with AAC re-encoding.</div>
         </div>
         <div class="export-btn-wrap">
-          <button class="btn btn-ghost" id="export-smart">Export Smart Cut</button>
-          <div class="label">Copy video and trim audio with AAC re-encoding.</div>
+          <button class="btn btn-ghost" id="export-lossless">Export Lossless MP4</button>
+          <div class="label">Copy video and whole AAC packets. Audio cuts are approximate.</div>
         </div>
         <div class="export-btn-wrap">
           <button class="btn btn-ghost" id="btn-download-json">Download cuts.json</button>
@@ -409,7 +510,7 @@ function showToast(msg, duration = 2500) {
 // Upload / drag-drop
 // ============================================================
 browseBtn.addEventListener('click', () => fileInput.click());
-dropZone.addEventListener('click', (e) => { if (e.target !== browseBtn) fileInput.click(); });
+dropZone.addEventListener('click', (e) => { if (!browseBtn.contains(e.target) && e.target !== fileInput) fileInput.click(); });
 dropZone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
 
 dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
@@ -551,6 +652,7 @@ function loadVideo(file) {
   previewVideo.src = url;
   previewVideo.load();
   fileNameLabel.textContent = file.name;
+  previewSec.closest('.editor').classList.add('loaded');
   previewSec.style.display = 'block';
   timelineSec.style.display = 'none';
   segmentsSec.style.display = 'none';
@@ -658,6 +760,7 @@ async function scanVideo(duration, scanner) {
   // Create a hidden video for frame sampling (avoid interfering with preview)
   const vid = document.createElement('video');
   vid.src = previewVideo.src;
+  vid.playsInline = true;
   vid.muted = true;
   vid.preload = 'auto';
   vid.style.display = 'none';
@@ -919,15 +1022,22 @@ function timelineDuration() {
   return state.duration;
 }
 
+const cancelMark = document.getElementById('cancel-mark');
+const touchUI = matchMedia('(any-pointer: coarse)');
 function updateHint() {
+  const action = touchUI.matches ? 'Tap' : 'Click';
+  cancelMark.hidden = anchor === null;
+  cutButton.hidden = anchor !== null;
   if (clean) {
     hint.textContent = `Clean preview · ${formatTime(clean.duration)} kept · Playback skips shaded areas`;
   } else if (anchor !== null) {
-    hint.textContent = `Start ${formatTime(anchor)} · Click the end to snap to an I-frame · Esc cancels`;
+    hint.textContent = `Start ${formatTime(anchor)} · ${action} the end to snap to a key frame`;
   } else if (!state.segments.some(s => s.keep)) {
-    hint.textContent = 'Everything is marked for removal. Click red to restore footage.';
+    hint.textContent = `Everything is marked for removal. ${action} red to restore footage.`;
   } else {
-    hint.textContent = 'Hover to scrub · Click start and end to remove at nearest I-frames · Click red to restore';
+    hint.textContent = touchUI.matches
+      ? 'Drag to scrub · Tap start, then end to remove · Tap red to restore'
+      : 'Hover to scrub · Click start and end to remove at nearest I-frames · Click red to restore';
   }
   cutButton.disabled = !clean && (!state.segments.some(s => !s.keep) ||
     !state.segments.some(s => s.keep) || anchor !== null);
@@ -1041,7 +1151,7 @@ previewVideo.addEventListener('ended', () => {
 function renderTimeline() {
   const dpr = window.devicePixelRatio || 1;
   timelineCanvas.width = timelineCanvas.offsetWidth * dpr;
-  timelineCanvas.height = 60 * dpr;
+  timelineCanvas.height = timelineCanvas.offsetHeight * dpr;
   updateHint();
   drawTimeline();
 }
@@ -1049,7 +1159,7 @@ function renderTimeline() {
 function drawTimeline() {
   const duration = timelineDuration();
   if (!duration || timelineSec.style.display === 'none') return;
-  const W = timelineCanvas.offsetWidth, H = 60;
+  const W = timelineCanvas.offsetWidth, H = timelineCanvas.offsetHeight;
   const dpr = window.devicePixelRatio || 1;
   const ctx = timelineCanvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1120,28 +1230,50 @@ function scrubTo(t) {
   previewVideo.currentTime = time;
 }
 
-let dragStart = null, dragged = false;
+// Let the browser own vertical scroll and pinch zoom. Horizontal drags
+// stay captured even when a finger drifts outside the canvas.
+let gesture = null, dragged = false;
 timelineCanvas.addEventListener('pointerdown', e => {
-  dragStart = e.clientX;
+  if (!e.isPrimary || e.button !== 0) return;
+  gesture = { id: e.pointerId, x: e.clientX, y: e.clientY };
   dragged = false;
+  if (e.pointerType !== 'mouse') timelineCanvas.setPointerCapture(e.pointerId);
 });
-document.addEventListener('pointerup', () => { dragStart = null; });
 timelineCanvas.addEventListener('pointermove', e => {
-  if (dragStart !== null && Math.abs(e.clientX - dragStart) > 3) dragged = true;
+  if (!e.isPrimary) return;
+  if (gesture && gesture.id === e.pointerId) {
+    const dx = Math.abs(e.clientX - gesture.x);
+    const dy = Math.abs(e.clientY - gesture.y);
+    if (dx >= (e.pointerType === 'mouse' ? 3 : 7) && dx > dy) dragged = true;
+  }
+  if (e.pointerType !== 'mouse' && (!dragged || gesture?.id !== e.pointerId)) return;
   pointerTime = timeAtPointer(e);
-  if (e.pointerType === 'mouse') scrubTo(pointerTime);
+  scrubTo(pointerTime);
   drawTimeline();
 });
+function endGesture(e) {
+  if (gesture?.id !== e.pointerId) return;
+  gesture = null;
+  if (e.type === 'pointercancel') dragged = true;
+  else if (dragged && e.pointerType !== 'mouse') scrubTo(timeAtPointer(e));
+  pointerTime = null;
+  drawTimeline();
+}
+document.addEventListener('pointerup', endGesture);
+document.addEventListener('pointercancel', endGesture);
 timelineCanvas.addEventListener('pointerleave', () => {
   pointerTime = null;
   drawTimeline();
 });
+function cancelSelection() {
+  if (anchor === null) return;
+  anchor = null;
+  updateHint();
+  drawTimeline();
+}
+cancelMark.addEventListener('click', cancelSelection);
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && anchor !== null) {
-    anchor = null;
-    updateHint();
-    drawTimeline();
-  }
+  if (e.key === 'Escape') cancelSelection();
 });
 
 timelineCanvas.addEventListener('click', e => {
@@ -1167,7 +1299,7 @@ timelineCanvas.addEventListener('click', e => {
   }
   const start = Math.min(anchor, snapped), end = Math.max(anchor, snapped);
   if (start === end) {
-    showToast('Choose a different I-frame or press Esc to cancel.');
+    showToast('Choose a different key frame or cancel the selection.');
     return;
   }
   rememberEdit(timelineSnapshot());
