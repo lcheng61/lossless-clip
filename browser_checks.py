@@ -44,13 +44,50 @@ def check(page, root):
         page.mouse.up()
         assert page.evaluate("state.segments[0].keep")
         assert page.is_disabled("#btn-undo")
-        page.click("#btn-cut-here")
-        page.click("#btn-cut-here")  # duplicate cut should not use an undo step
-        page.locator(".seg-toggle").last.click()
+        def mark(fraction):
+            canvas.click(position={"x": min(box["width"] - 1, box["width"] * fraction), "y": 25})
+
+        page.wait_for_function("!previewVideo.paused && previewVideo.muted")
+        page.mouse.move(0, 0)
+        assert page.evaluate("previewVideo.paused && !previewVideo.muted")
+        mark(.25)
+        assert page.evaluate("anchor !== null && state.segments.length === 1")
+        page.keyboard.press("Escape")
+        assert page.evaluate("anchor === null")
+        mark(.25)
+        mark(.5)
         before = page.evaluate("state.segments")
-        assert len(before) == 2 and not before[1]["keep"]
-        canvas.click(position={"x": 12, "y": 12})
-        assert page.evaluate("buildKeepList()") == []
+        assert len(before) == 3 and not before[1]["keep"]
+        mark(.375)
+        assert page.evaluate("buildKeepList()") == [{"start": 0, "end": 4}]
+        page.keyboard.press("Control+z")
+        assert page.evaluate("state.segments") == before
+        mark(0)
+        mark(.125)
+        mark(.875)
+        mark(1)
+        saved = page.evaluate("buildKeepList()")
+        assert len(saved) == 2
+        page.click("#cut-preview")
+        assert page.inner_text("#cut-preview") == "Uncut the clip"
+        assert page.is_hidden("#segments-section")
+        assert abs(page.evaluate("timelineDuration()") - 2) < .03
+        assert page.evaluate("buildKeepList()") == saved
+        assert page.evaluate("timelineCanvas.getContext('2d').getImageData(Math.floor(timelineCanvas.width*.375),30,1,1).data[1]") == 175
+        mark(.5)
+        assert abs(page.evaluate("previewVideo.currentTime") - 2.5) < .03
+        mark(0)
+        page.click("#clean-play")
+        page.wait_for_function("previewVideo.currentTime >= 2 && !previewVideo.paused", timeout=1400)
+        page.wait_for_function("clean.finished && previewVideo.paused")
+        assert abs(page.evaluate("previewVideo.currentTime") - 3.5) < .03
+        page.click("#cut-preview")
+        assert page.is_visible("#segments-section")
+        assert page.evaluate("buildKeepList()") == saved
+        page.click("#btn-undo")
+        page.click("#btn-undo")
+        assert page.evaluate("state.segments") == before
+        page.locator(".seg-toggle").nth(1).click()
         page.keyboard.press("Control+z")
         assert page.evaluate("state.segments") == before
         page.click("#deep-analyze-btn")
@@ -58,11 +95,10 @@ def check(page, root):
         assert page.evaluate("state.segments") != before
         page.click("#btn-undo")
         assert page.evaluate("state.segments") == before
-        assert page.locator(".seg-toggle").last.inner_text() == "Remove"
+        assert page.locator(".seg-toggle").nth(1).inner_text() == "Remove"
         assert "Segment 1" in page.inner_text("#ffmpeg-code-block")
         page.keyboard.press("Meta+z")
         assert page.evaluate("buildKeepList()") == [{"start": 0, "end": 4}]
-        page.click("#btn-undo")
         assert page.locator(".seg-toggle").count() == 1
         assert page.is_disabled("#btn-undo")
         page.click("#analyze-btn")
@@ -75,10 +111,9 @@ def check(page, root):
         assert page.evaluate("state.segments[0].keep") == (pattern == "testsrc")
         if pattern == "color":
             page.click(".seg-toggle")
-        page.evaluate("previewVideo.currentTime = 2")
-        page.click("#btn-cut-here")
+        mark(.5)
+        mark(1)
         assert page.locator(".seg-toggle").count() == 2
-        page.locator(".seg-toggle").last.click()
         page.locator("#smart-cut").check()
         assert "--smart-cut" in page.inner_text("#ffmpeg-code-block")
         with page.expect_download() as info:
@@ -98,7 +133,8 @@ def check(page, root):
     }""")
     assert page.evaluate("buildKeepList()") == [
         {"start": 0, "end": 1}, {"start": 2.5, "end": 3}]
-    canvas.click(position={"x": 10, "y": 10})
+    mark(0)
+    mark(.25)
     assert page.evaluate("buildKeepList()") == [{"start": 2.5, "end": 3}]
     for ext, gop in [('mov', 17), ('mp4', 1)]:
         path = root / ('markers.' + ext)

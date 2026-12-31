@@ -10,10 +10,10 @@ Open a video in the browser UI, click **Analyze**, review the AI-flagged segment
 
 1. Open **https://lcheng61.github.io/lossless-clip/**
 2. Drag and drop (or browse to) a video file — MP4, MOV, WebM, or MKV
-3. Drag on the timeline to scrub and select **Cut here** to split a segment.
-4. Choose **Analyze** for standard checks or **Deep Analyze** to add local neural checks for blur and noise. Either scan replaces manual edits on success and samples one frame per second.
-5. Review the **Timeline** (green = keep, red = remove) and **Segment list**
-6. Click any segment to toggle keep / remove. Use **Undo**, **⌘Z** or **Ctrl+Z** to reverse up to 100 cuts, toggles or analysis changes. Opening a video clears the history.
+3. Optionally choose **Analyze** or **Deep Analyze** for suggestions. Either scan replaces manual edits on success and samples one frame per second.
+4. Hover over the timeline to preview silently. Click once to mark the start, then click again to mark the end. The selected range turns red. Press **Esc** to cancel a pending selection.
+5. Click a red range to restore it to green. Use **Undo**, **⌘Z** or **Ctrl+Z** to reverse up to 100 selections, toggles or analysis changes. Opening a video clears the history.
+6. Click **Cut the clip** and **Play clean clip** to review only the green sections on a shortened timeline. **Uncut the clip** restores the full editing view with your selections intact. This preview seeks within the original file, so playback can pause briefly at joins. Your source file stays unchanged.
 7. When happy with the selection, choose an export option:
    - **Download cuts.json** — save the cut list for the CLI
    - **Copy ffmpeg command** — copy the one-liner to your clipboard

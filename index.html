@@ -86,6 +86,7 @@
     white-space: nowrap;
   }
   .btn:active { transform: scale(.97); }
+  .btn[hidden] { display: none; }
   .btn:disabled { opacity: .4; cursor: not-allowed; transform: none; }
   .btn-primary  { background: var(--accent);  color: #fff; }
   .btn-success  { background: var(--good);    color: #fff; }
@@ -264,7 +265,8 @@
   <div id="timeline-section">
     <div class="card">
       <div class="section-title">Timeline
-        <span style="font-weight:400;font-size:12px;color:var(--muted);margin-left:8px">Click segment to toggle keep/remove · drag to scrub</span>
+        <span id="timeline-clock" style="float:right;font-variant-numeric:tabular-nums"></span>
+        <div id="timeline-hint" role="status" style="font-weight:400;font-size:13px;margin-top:8px"></div>
       </div>
       <canvas id="timeline-canvas" height="60"></canvas>
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:8px">
@@ -278,7 +280,8 @@
         <span id="key-status" role="status" class="label"></span>
         <button class="btn btn-ghost" id="btn-undo" disabled
                 aria-keyshortcuts="Meta+Z Control+Z" title="Undo timeline edit (⌘Z or Ctrl+Z)">↶ Undo</button>
-        <button class="btn btn-ghost" id="btn-cut-here" style="font-size:12px;padding:5px 12px">✂ Cut here</button>
+        <button class="btn btn-ghost" id="clean-play" hidden>▶ Play clean clip</button>
+        <button class="btn btn-primary" id="cut-preview" aria-pressed="false" disabled>Cut the clip</button>
       </div>
     </div>
   </div>
@@ -456,6 +459,7 @@ function rememberEdit(before) {
 }
 
 function refreshEdit() {
+  updateHint();
   drawTimeline();
   renderSegmentList();
   buildFfmpegBlock();
@@ -463,6 +467,7 @@ function refreshEdit() {
 
 function undoEdit() {
   if (state.analyzing || !undoStack.length) return;
+  resetPreview();
   const before = undoStack.pop();
   state.segments = before.segments;
   state.sceneBoundaries = before.scenes;
@@ -483,6 +488,7 @@ document.addEventListener('keydown', e => {
 });
 
 function toggleSegment(index) {
+  anchor = null;
   rememberEdit(timelineSnapshot());
   const seg = state.segments[index];
   state.segments[index] = { ...seg, keep: !seg.keep };
@@ -494,6 +500,7 @@ function loadVideo(file) {
     showToast('Wait for analysis to finish before opening another video.');
     return;
   }
+  resetPreview();
   if (previewVideo.src) URL.revokeObjectURL(previewVideo.src);
   analysisStatus.textContent = 'Loading video…';
   deepBtn.disabled = analyzeBtn.disabled = true;
@@ -559,6 +566,7 @@ deepBtn.addEventListener('click', () => {
 });
 
 async function runAnalysis(deep = false) {
+  resetPreview();
   const before = timelineSnapshot();
   state.analyzing = true;
   deepBtn.disabled = analyzeBtn.disabled = true;
@@ -852,154 +860,292 @@ function setProgress(current, total, label) {
 // ============================================================
 // Timeline
 // ============================================================
-function renderTimeline() {
-  const duration = state.duration;
-  if (!duration) return;
+// The source timeline remains authoritative. In preview mode each kept
+// interval gets a second start time on the compact playback clock.
+const cutButton = document.getElementById('cut-preview');
+const playButton = document.getElementById('clean-play');
+const hint = document.getElementById('timeline-hint');
+const clockLabel = document.getElementById('timeline-clock');
+let clean = null;
+let anchor = null, pointerTime = null;
+let hoverPlayback = null;
+let animation = 0;
 
-  const dpr = window.devicePixelRatio || 1;
-  const W   = timelineCanvas.offsetWidth || timelineCanvas.parentElement.clientWidth;
-  const H   = 60;
-  timelineCanvas.width  = W * dpr;
-  timelineCanvas.height = H * dpr;
-
-  timelineCanvas.style.height = H + 'px';
-
-  const ctx = timelineCanvas.getContext('2d');
-  ctx.scale(dpr, dpr);
-  drawTimelineFrame(ctx, W, H, duration);
+function timelineDuration() {
+  return clean ? clean.duration : state.duration;
 }
 
-function drawTimelineFrame(ctx, W, H, duration) {
-  ctx.clearRect(0, 0, W, H);
+function updateHint() {
+  if (clean) {
+    hint.textContent = 'Clean preview · Hover to preview or click to seek. Uncut to edit again.';
+  } else if (anchor !== null) {
+    hint.textContent = `Start ${formatTime(anchor)} · Click the end to remove · Esc cancels`;
+  } else if (!state.segments.some(s => s.keep)) {
+    hint.textContent = 'Everything is marked for removal. Click red to restore footage.';
+  } else {
+    hint.textContent = 'Hover to preview · Click start, then end to remove · Click red to restore';
+  }
+  cutButton.disabled = !clean && (!state.segments.some(s => !s.keep) ||
+    !state.segments.some(s => s.keep) || anchor !== null);
+}
 
-  // Background
-  ctx.fillStyle = '#1f1f22';
-  ctx.fillRect(0, 0, W, H);
+function sourceTime(t) {
+  if (!clean) return t;
+  const part = clean.parts.find(p => t < p.offset + p.end - p.start);
+  return part ? part.start + (t - part.offset) : clean.parts.at(-1).end;
+}
 
-  // Keep segments = green (whole bar = green by default, then paint red over removed)
-  ctx.fillStyle = '#4caf76';
-  ctx.fillRect(0, 0, W, H);
+function displayTime(t) {
+  if (!clean) return t;
+  const part = clean.parts.find(p => t < p.end);
+  return part ? part.offset + Math.max(0, t - part.start) : clean.duration;
+}
 
-  // Removed segments
+function stopHover() {
+  if (hoverPlayback) {
+    if (hoverPlayback.paused) previewVideo.pause();
+    previewVideo.muted = hoverPlayback.muted;
+    hoverPlayback = null;
+  }
+  pointerTime = null;
+}
+
+function resetPreview() {
+  stopHover();
+  anchor = null;
+  if (clean) previewVideo.pause();
+  clean = null;
+  previewVideo.controls = true;
+  playButton.hidden = true;
+  cutButton.textContent = 'Cut the clip';
+  cutButton.setAttribute('aria-pressed', 'false');
+  updateHint();
+}
+
+cutButton.addEventListener('click', () => {
+  if (clean) {
+    resetPreview();
+    refreshEdit();
+    return;
+  }
+  stopHover();
+  previewVideo.pause();
+  let duration = 0;
+  const parts = [];
   for (const seg of state.segments) {
-    if (!seg.keep) {
-      const x  = (seg.start / duration) * W;
-      const w  = ((seg.end - seg.start) / duration) * W;
-      ctx.fillStyle = '#d95f5f';
-      ctx.fillRect(x, 0, Math.max(w, 2), H);
-    }
+    if (!seg.keep) continue;
+    parts.push({start: seg.start, end: seg.end, offset: duration});
+    duration += seg.end - seg.start;
   }
+  if (!parts.length) return;
+  clean = {parts, duration, finished: false};
+  previewVideo.controls = false;
+  previewVideo.currentTime = parts[0].start;
+  playButton.hidden = false;
+  cutButton.textContent = 'Uncut the clip';
+  cutButton.setAttribute('aria-pressed', 'true');
+  segmentsSec.style.display = 'none';
+  updateHint();
+  drawTimeline();
+});
 
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  for (const seg of state.segments) {
-    if (seg.start > 0) ctx.fillRect(seg.start / duration * W, 0, 1, H);
+playButton.addEventListener('click', () => {
+  if (!clean) return;
+  stopHover();
+  if (!previewVideo.paused) {
+    previewVideo.pause();
+    return;
   }
+  if (clean.finished) previewVideo.currentTime = clean.parts[0].start;
+  clean.finished = false;
+  previewVideo.play().catch(() => showToast('Could not play this video.'));
+});
 
-  // Scene boundaries
-  for (const t of state.sceneBoundaries) {
-    const x = (t / duration) * W;
-    ctx.fillStyle = '#e09a3a';
-    ctx.fillRect(x - 1, 0, 2, H);
+// Check boundaries on every animation frame. timeupdate alone can arrive
+// hundreds of milliseconds after a removal starts.
+function checkPlayback() {
+  if (!clean || previewVideo.seeking || clean.finished) return;
+  const t = previewVideo.currentTime;
+  const next = clean.parts.find(p => p.end > t);
+  if (!next) {
+    clean.finished = true;
+    previewVideo.pause();
+    const last = clean.parts.at(-1);
+    previewVideo.currentTime = Math.max(last.start, last.end - 0.001);
+  } else if (t < next.start) {
+    previewVideo.currentTime = next.start;
   }
+}
 
-  if (keyTimes && keyToggle.getAttribute('aria-pressed') === 'true') {
-    ctx.fillStyle = '#073bb0';
-    let last = -1;
-    for (const t of keyTimes) {
-      const x = Math.floor(t / duration * W);
-      if (x !== last) ctx.fillRect(x, 0, 3, 18);
-      last = x;
-    }
-  }
+function animatePlayback() {
+  checkPlayback();
+  drawTimeline();
+  if (!previewVideo.paused) animation = requestAnimationFrame(animatePlayback);
+}
+previewVideo.addEventListener('play', () => {
+  cancelAnimationFrame(animation);
+  animatePlayback();
+});
+previewVideo.addEventListener('pause', () => {
+  cancelAnimationFrame(animation);
+  drawTimeline();
+});
+previewVideo.addEventListener('timeupdate', checkPlayback);
+previewVideo.addEventListener('ended', () => {
+  if (clean) clean.finished = true;
+  drawTimeline();
+});
 
-  // Playhead
-  if (previewVideo.src) {
-    const pt = previewVideo.currentTime;
-    const px = (pt / duration) * W;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(px - 1, 0, 2, H);
-  }
-
-  // Tick marks every 10s
-  ctx.fillStyle = 'rgba(255,255,255,0.15)';
-  for (let t = 10; t < duration; t += 10) {
-    const x = (t / duration) * W;
-    ctx.fillRect(x, 0, 1, H);
-  }
+function renderTimeline() {
+  const dpr = window.devicePixelRatio || 1;
+  timelineCanvas.width = timelineCanvas.offsetWidth * dpr;
+  timelineCanvas.height = 60 * dpr;
+  updateHint();
+  drawTimeline();
 }
 
 function drawTimeline() {
-  const duration = state.duration;
+  const duration = timelineDuration();
   if (!duration || timelineSec.style.display === 'none') return;
-  const W   = timelineCanvas.offsetWidth;
-  const H   = 60;
+  const W = timelineCanvas.offsetWidth, H = 60;
   const dpr = window.devicePixelRatio || 1;
   const ctx = timelineCanvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawTimelineFrame(ctx, W, H, duration);
+  const x = t => t / duration * W;
+  const playhead = clean?.finished ? duration : displayTime(previewVideo.currentTime);
+  clockLabel.textContent = formatTime(pointerTime ?? playhead) + ' / ' + formatTime(duration);
+  playButton.textContent = previewVideo.paused ? '▶ Play clean clip' : 'Pause';
+
+  ctx.fillStyle = '#4caf76';
+  ctx.fillRect(0, 0, W, H);
+  if (!clean) {
+    for (const seg of state.segments) {
+      if (seg.keep) continue;
+      ctx.fillStyle = '#d95f5f';
+      ctx.fillRect(x(seg.start), 0, Math.max(2, x(seg.end - seg.start)), H);
+      ctx.fillStyle = 'rgba(0,0,0,.4)';
+      ctx.fillRect(x(seg.start), 0, 1, H);
+    }
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  for (let t = 10; t < duration; t += 10) ctx.fillRect(x(t), 0, 1, H);
+
+  function markers(times, color, width, height) {
+    ctx.fillStyle = color;
+    let last = -1, index = 0;
+    for (const t of times) {
+      let time = t;
+      if (clean) {
+        while (index < clean.parts.length && clean.parts[index].end <= t) index++;
+        const part = clean.parts[index];
+        if (!part) break;
+        if (t < part.start) continue;
+        time = part.offset + t - part.start;
+      }
+      const px = Math.floor(x(time));
+      if (px !== last) ctx.fillRect(px, 0, width, height);
+      last = px;
+    }
+  }
+  markers(state.sceneBoundaries, '#e09a3a', 2, H);
+  if (keyTimes && keyToggle.getAttribute('aria-pressed') === 'true') {
+    markers(keyTimes, '#073bb0', 3, 18);
+  }
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x(playhead) - 1, 0, 2, H);
+  if (anchor !== null) {
+    ctx.fillStyle = 'rgba(199, 25, 46, .6)';
+    ctx.fillRect(x(anchor), 0, x((pointerTime ?? anchor) - anchor), H);
+    ctx.fillStyle = '#ffdc64';
+    ctx.fillRect(x(anchor) - 2, 0, 4, H);
+  }
+  if (pointerTime !== null) {
+    ctx.fillStyle = '#151515';
+    ctx.fillRect(x(pointerTime), 0, 1, H);
+  }
 }
 
-// Timeline click / drag
-let scrubStart = null;
-let scrubbed = false;
-timelineCanvas.addEventListener('mousedown', e => {
-  scrubStart = e.clientX;
-  scrubbed = false;
-  seekFromTimeline(e);
-});
-document.addEventListener('mousemove', e => {
-  if (scrubStart === null) return;
-  if (Math.abs(e.clientX - scrubStart) > 3) scrubbed = true;
-  if (scrubbed) seekFromTimeline(e);
-});
-document.addEventListener('mouseup', () => { scrubStart = null; });
-timelineCanvas.addEventListener('click', e => {
-  if (!scrubbed) handleTimelineClick(e);
-});
-
-function getTimelineT(e) {
+function timeAtPointer(e) {
   const rect = timelineCanvas.getBoundingClientRect();
-  const x    = e.clientX - rect.left;
-  return (x / rect.width) * state.duration;
+  const px = e.clientX - rect.left;
+  if (px <= 3) return 0;
+  if (px >= rect.width - 3) return timelineDuration();
+  return px / rect.width * timelineDuration();
 }
 
-function seekFromTimeline(e) {
-  const t = Math.max(0, Math.min(state.duration, getTimelineT(e)));
-  previewVideo.currentTime = t;
-}
-
-function handleTimelineClick(e) {
-  const t = getTimelineT(e);
-  const index = state.segments.findIndex(seg => t >= seg.start && t < seg.end);
-  if (index >= 0) toggleSegment(index);
-  else seekFromTimeline(e);
-}
-
-// ✂ Cut here — split segment at current playhead
-document.addEventListener('DOMContentLoaded', () => {
-  const cutBtn = document.getElementById('btn-cut-here');
-  if (cutBtn) {
-    cutBtn.addEventListener('click', () => {
-      const t = previewVideo.currentTime;
-      const dur = state.duration;
-      if (!dur || t <= 0 || t >= dur) { showToast('Seek to the point you want to cut first.'); return; }
-      const idx = state.segments.findIndex(s => t > s.start && t < s.end);
-      if (idx === -1) { showToast('No segment at the current playhead position.'); return; }
-      const seg = state.segments[idx];
-      rememberEdit(timelineSnapshot());
-      state.segments.splice(idx, 1, { ...seg, end: t }, { ...seg, start: t });
-      refreshEdit();
-      showToast('Cut added at ' + t.toFixed(2) + 's');
-    });
+let dragStart = null, dragged = false;
+timelineCanvas.addEventListener('pointerdown', e => {
+  dragStart = e.clientX;
+  dragged = false;
+});
+document.addEventListener('pointerup', () => { dragStart = null; });
+timelineCanvas.addEventListener('pointermove', e => {
+  if (dragStart !== null && Math.abs(e.clientX - dragStart) > 3) dragged = true;
+  pointerTime = timeAtPointer(e);
+  if (e.pointerType === 'mouse' && (!clean || previewVideo.paused || hoverPlayback)) {
+    if (!hoverPlayback) {
+      hoverPlayback = {paused: previewVideo.paused, muted: previewVideo.muted};
+      previewVideo.muted = true;
+    }
+    if (clean) clean.finished = false;
+    previewVideo.currentTime = sourceTime(Math.min(pointerTime, Math.max(0, timelineDuration() - .001)));
+    if (previewVideo.paused) previewVideo.play().catch(() => {});
+  }
+  drawTimeline();
+});
+timelineCanvas.addEventListener('pointerleave', () => {
+  stopHover();
+  drawTimeline();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && anchor !== null) {
+    anchor = null;
+    updateHint();
+    drawTimeline();
   }
 });
 
-// ============================================================
-// Segment list
-// ============================================================
+timelineCanvas.addEventListener('click', e => {
+  if (dragged) return;
+  const t = timeAtPointer(e);
+  if (clean) {
+    stopHover();
+    clean.finished = false;
+    previewVideo.currentTime = sourceTime(Math.min(t, Math.max(0, clean.duration - .001)));
+    drawTimeline();
+    return;
+  }
+  previewVideo.currentTime = t;
+  if (anchor === null) {
+    const index = state.segments.findIndex(s => t >= s.start &&
+      (t < s.end || (t === state.duration && t === s.end)));
+    if (index >= 0 && !state.segments[index].keep) {
+      toggleSegment(index);
+      return;
+    }
+    anchor = t;
+    updateHint();
+    drawTimeline();
+    return;
+  }
+  const start = Math.min(anchor, t), end = Math.max(anchor, t);
+  if (start === end) return;
+  rememberEdit(timelineSnapshot());
+  anchor = null;
+  const left = [], right = [];
+  for (const s of state.segments) {
+    if (s.start < start) left.push({...s, end: Math.min(start, s.end)});
+    if (s.end > end) right.push({...s, start: Math.max(end, s.start)});
+  }
+  const removal = {start, end, reason: 'manual', confidence: 1, keep: false};
+  state.segments = [...left, removal, ...right];
+  refreshEdit();
+});
+
 function formatTime(s) {
-  const m  = Math.floor(s / 60);
-  const ss = s % 60;
+  const ticks = Math.round(s * 100);
+  const m = Math.floor(ticks / 6000);
+  const ss = (ticks % 6000) / 100;
   return `${m}:${ss.toFixed(2).padStart(5, '0')}`;
 }
 
@@ -1021,7 +1167,7 @@ function renderSegmentList() {
     row.dataset.index = i;
 
     const badge = `<span class="seg-badge badge-${seg.reason}">${seg.reason}</span>`;
-    const conf  = seg.reason === 'full' ? '' : `${Math.round(seg.confidence * 100)}%`;
+    const conf  = ['full', 'manual'].includes(seg.reason) ? '' : `${Math.round(seg.confidence * 100)}%`;
     const label = seg.keep ? 'Keep' : 'Remove';
     const cls   = seg.keep ? 'keep' : 'remove';
 
@@ -1045,6 +1191,7 @@ function renderSegmentList() {
 
 function reasonLabel(reason) {
   const map = {
+    manual:   'Manual selection',
     full:     'Unflagged footage',
     noise:    'Deep Analyze · High noise',
     soft:     'Deep Analyze · Soft focus',
