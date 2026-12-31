@@ -65,15 +65,29 @@ def check(page, root):
     }; }""")
     page.click('#btn-download-json')
     page.wait_for_function('!btnDownloadJson.disabled')
+    page.evaluate('window.showSaveFilePicker = undefined')
     page.click('#export-lossless')
+    page.wait_for_function("cutsDialog.open && cutsDialog.returnValue === 'cancel'")
+    page.click('#cuts-dialog [value=download]')
     page.wait_for_function('!saving')
-    assert page.evaluate('saveStatus.textContent === defaultSaveStatus')
+    assert 'download started' in page.evaluate('saveStatus.textContent')
+    page.evaluate('''() => {
+      window.showSaveFilePicker = undefined;
+      const canShare = navigator.canShare;
+      Object.defineProperty(navigator, 'canShare', {value: ({files}) => files?.[0]?.type === 'video/mp4'});
+      window.shareCalls = [];
+      navigator.share = async payload => shareCalls.push(payload.files[0].name);
+    }''')
     page.evaluate('window.showSaveFilePicker = undefined')
     original = frames(path)
     for mode in ['lossless', 'smart']:
         downloads = []
         page.once('download', lambda d: downloads.append(d))
         page.click('#export-' + mode)
+        page.wait_for_function('cutsDialog.open')
+        assert page.locator('#share-cuts').is_visible()
+        with page.expect_download():
+            page.click('#cuts-dialog [value=download]')
         page.wait_for_function('!saving')
         status = page.inner_text('#save-status')
         print(mode, status, flush=True)

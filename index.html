@@ -344,7 +344,7 @@
       <p><button class="btn-link" id="browse-btn">Open local video</button><span class="desktop-only"> or drop videos here</span></p>
       <p style="font-size:12px;margin-top:2px">MP4 or MOV · Videos stay on your device.</p>
     </div>
-    <input type="file" id="file-input" accept="video/*" multiple>
+    <input type="file" id="file-input" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" multiple>
   </div>
 
   <div class="folder-row">
@@ -463,8 +463,8 @@
 
 <dialog id="cuts-dialog" aria-labelledby="cuts-title">
   <form method="dialog">
-    <h3 id="cuts-title">Save cuts.json?</h3>
-    <p>Download uses your browser’s download settings.</p>
+    <h3 id="cuts-title">Save file?</h3>
+    <p id="save-dialog-message">Download uses your browser’s download settings.</p>
     <p id="files-hint" hidden>To choose a folder on iPhone or iPad, open Share and select Save to Files.</p>
     <div class="row">
       <button class="btn btn-ghost" value="cancel" autofocus>Cancel</button>
@@ -608,6 +608,7 @@ function openVideos(files, folder = false) {
     ? /\.(mp4|mov|m4v)$/i.test(file.name) && !file.name.startsWith('.')
     : file.type.startsWith('video/') || /\.(mp4|mov|m4v)$/i.test(file.name));
   if (!items.length) return showToast('No MP4 or MOV videos found.');
+  sourceNote.textContent = 'Opening videos locally…';
   const label = file => relativePaths.get(file) || file.webkitRelativePath || file.name;
   const order = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
   batch = items.sort((a, b) => order.compare(label(a), label(b)));
@@ -615,6 +616,7 @@ function openVideos(files, folder = false) {
   for (const file of batch) playlist.add(new Option(label(file)));
   batchControls.hidden = !folder && batch.length === 1;
   selectVideo(0);
+  if (folder) sourceNote.textContent = folderHint;
 }
 
 async function collectVideos(directory, path, files) {
@@ -793,7 +795,9 @@ function loadVideo(file) {
   analysisStatus.textContent = 'Loading video…';
   deepBtn.disabled = analyzeBtn.disabled = true;
   previewVideo.onerror = () => {
-    analysisStatus.textContent = 'Cannot open this video. Try an H.264 MP4.';
+    if (previewVideo.src !== url) return;
+    analysisStatus.textContent = 'This video could not be opened from Photos. Try saving a copy to Files, then choose it here.';
+    sourceNote.textContent = 'The video stayed on your device. No upload occurred.';
   };
   state.duration = 0;
   undoStack.length = 0;
@@ -817,6 +821,7 @@ function loadVideo(file) {
 
   previewVideo.onloadedmetadata = async () => {
     state.duration = previewVideo.duration;
+    if (previewVideo.src !== url || state.videoFile !== file) return;
     if (!Number.isFinite(state.duration) || state.duration <= 0) {
       analysisStatus.textContent = 'Cannot read video duration.';
       return;
@@ -832,7 +837,7 @@ function loadVideo(file) {
       analysisStatus.textContent = 'Ready to analyze.';
     } catch {
       if (previewVideo.src !== url) return;
-      analysisStatus.textContent = 'Playback only. Cannot verify I-frames. Use a non-fragmented MP4 or MOV.';
+      analysisStatus.textContent = 'Video opened for playback, but key frames could not be read from this file.';
       return;
     }
     // Show timeline immediately with the whole clip as one keep segment
@@ -1613,7 +1618,34 @@ function round2(n) { return Math.round(n * 100) / 100; }
 // Export: download cuts.json
 // ============================================================
 const cutsDialog = document.getElementById('cuts-dialog');
+async function confirmMp4Share(file) {
+  document.getElementById('cuts-title').textContent = 'Save exported video?';
+  document.getElementById('save-dialog-message').textContent = file.name;
+  document.getElementById('share-cuts').hidden = false;
+  document.getElementById('files-hint').hidden = false;
+  cutsDialog.returnValue = 'cancel';
+  const result = new Promise(resolve => cutsDialog.addEventListener('close',
+    () => resolve(cutsDialog.returnValue), {once: true}));
+  cutsDialog.showModal();
+  return result;
+}
+async function confirmMp4Download() {
+  document.getElementById('cuts-title').textContent = 'Download exported video?';
+  document.getElementById('save-dialog-message').textContent =
+    'Your browser will use its download location settings.';
+  document.getElementById('share-cuts').hidden = true;
+  document.getElementById('files-hint').hidden = true;
+  cutsDialog.returnValue = 'cancel';
+  const result = new Promise(resolve => cutsDialog.addEventListener('close',
+    () => resolve(cutsDialog.returnValue), {once: true}));
+  cutsDialog.showModal();
+  return result;
+}
+
 async function confirmDownload(file) {
+  document.getElementById('cuts-title').textContent = 'Save cuts.json?';
+  document.getElementById('save-dialog-message').textContent =
+    'Download uses your browser’s download settings.';
   const share = !!navigator.canShare?.({files: [file]});
   document.getElementById('share-cuts').hidden = !share;
   document.getElementById('files-hint').hidden = !share;

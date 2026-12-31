@@ -184,8 +184,20 @@ async function saveLocalMp4(file, ranges, duration, smart, signal, progress, fol
       created = null;
       return message;
     }
+    const mp4 = new File([target.buffer], name, {type: 'video/mp4'});
+    if (navigator.canShare?.({files: [mp4]})) {
+      const choice = await confirmMp4Share(mp4);
+      if (choice === 'share') {
+        await navigator.share({files: [mp4]});
+        return 'MP4 shared. Choose Save to Files to select a folder.';
+      }
+      if (choice !== 'download') return 'MP4 export cancelled.';
+    } else {
+      const choice = await confirmMp4Download();
+      if (choice !== 'download') return 'MP4 export cancelled.';
+    }
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([target.buffer], {type: 'video/mp4'}));
+    link.href = URL.createObjectURL(mp4);
     link.download = name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
