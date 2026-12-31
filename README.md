@@ -13,7 +13,7 @@ Open a video in the browser UI, click **Analyze**, review the AI-flagged segment
 3. Drag on the timeline to scrub and select **Cut here** to split a segment.
 4. Choose **Analyze** for standard checks or **Deep Analyze** to add local neural checks for blur and noise. Either scan replaces manual edits on success and samples one frame per second.
 5. Review the **Timeline** (green = keep, red = remove) and **Segment list**
-6. Click any segment to toggle keep / remove
+6. Click any segment to toggle keep / remove. Use **Undo**, **⌘Z** or **Ctrl+Z** to reverse up to 100 cuts, toggles or analysis changes. Opening a video clears the history.
 7. When happy with the selection, choose an export option:
    - **Download cuts.json** — save the cut list for the CLI
    - **Copy ffmpeg command** — copy the one-liner to your clipboard

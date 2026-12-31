@@ -276,6 +276,8 @@
         </div>
         <button id="key-toggle" class="btn btn-ghost" aria-pressed="false">Show I-frames</button>
         <span id="key-status" role="status" class="label"></span>
+        <button class="btn btn-ghost" id="btn-undo" disabled
+                aria-keyshortcuts="Meta+Z Control+Z" title="Undo timeline edit (⌘Z or Ctrl+Z)">↶ Undo</button>
         <button class="btn btn-ghost" id="btn-cut-here" style="font-size:12px;padding:5px 12px">✂ Cut here</button>
       </div>
     </div>
@@ -435,6 +437,58 @@ keyToggle.addEventListener('click', async () => {
   drawTimeline();
 });
 
+const undoBtn = document.getElementById('btn-undo');
+const undoStack = [];
+
+// Manual edits replace individual segments. Unchanged objects can be shared.
+function timelineSnapshot() {
+  return {
+    segments: state.segments.slice(),
+    scenes: state.sceneBoundaries,
+    status: analysisStatus.textContent,
+  };
+}
+
+function rememberEdit(before) {
+  undoStack.push(before);
+  if (undoStack.length > 100) undoStack.shift();
+  undoBtn.disabled = false;
+}
+
+function refreshEdit() {
+  drawTimeline();
+  renderSegmentList();
+  buildFfmpegBlock();
+}
+
+function undoEdit() {
+  if (state.analyzing || !undoStack.length) return;
+  const before = undoStack.pop();
+  state.segments = before.segments;
+  state.sceneBoundaries = before.scenes;
+  analysisStatus.textContent = before.status;
+  undoBtn.disabled = !undoStack.length;
+  refreshEdit();
+  showToast('Timeline edit undone');
+}
+
+undoBtn.addEventListener('click', undoEdit);
+document.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.isComposing || e.shiftKey || e.altKey ||
+      !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' ||
+      e.target.isContentEditable || e.target.matches?.('input:not([type=checkbox]), textarea, select') ||
+      state.analyzing || !undoStack.length) return;
+  e.preventDefault();
+  undoEdit();
+});
+
+function toggleSegment(index) {
+  rememberEdit(timelineSnapshot());
+  const seg = state.segments[index];
+  state.segments[index] = { ...seg, keep: !seg.keep };
+  refreshEdit();
+}
+
 function loadVideo(file) {
   if (state.analyzing) {
     showToast('Wait for analysis to finish before opening another video.');
@@ -447,6 +501,8 @@ function loadVideo(file) {
     analysisStatus.textContent = 'Cannot open this video. Try an H.264 MP4.';
   };
   state.duration = 0;
+  undoStack.length = 0;
+  undoBtn.disabled = true;
   keyTimes = null;
   keyToggle.disabled = false;
   showKeys(false);
@@ -503,6 +559,7 @@ deepBtn.addEventListener('click', () => {
 });
 
 async function runAnalysis(deep = false) {
+  const before = timelineSnapshot();
   state.analyzing = true;
   deepBtn.disabled = analyzeBtn.disabled = true;
   progressWrap.style.display = 'block';
@@ -511,11 +568,14 @@ async function runAnalysis(deep = false) {
   exportSec.style.display   = 'none';
   analysisStatus.textContent = '';
   setProgress(0, 1, 'Loading frames…');
-  const previousScenes = state.sceneBoundaries;
   state.sceneBoundaries = [];
   try {
     await scanVideo(state.duration, deep ? createQualityScanner() : null);
     mergeSegments();
+    if (JSON.stringify(before.segments) !== JSON.stringify(state.segments) ||
+        JSON.stringify(before.scenes) !== JSON.stringify(state.sceneBoundaries)) {
+      rememberEdit(before);
+    }
     const count = state.segments.filter(seg => !seg.keep).length;
     const mode = deep ? 'Deep analysis' : 'Analysis';
     analysisStatus.textContent = count
@@ -523,7 +583,8 @@ async function runAnalysis(deep = false) {
       : `${mode} complete. No issues detected. The entire clip is green.`;
   } catch (error) {
     console.error(error);
-    state.sceneBoundaries = previousScenes;
+    state.segments = before.segments;
+    state.sceneBoundaries = before.scenes;
     analysisStatus.textContent = 'Analysis failed. Your edits are unchanged. Try an H.264 MP4.';
   } finally {
     rawSegs.length = 0;
@@ -909,18 +970,9 @@ function seekFromTimeline(e) {
 
 function handleTimelineClick(e) {
   const t = getTimelineT(e);
-  // find segment at t
-  for (const seg of state.segments) {
-    if (t >= seg.start && t < seg.end) {
-      seg.keep = !seg.keep;
-      drawTimeline();
-      renderSegmentList();
-      buildFfmpegBlock();
-      return;
-    }
-  }
-  // no segment — still seek
-  seekFromTimeline(e);
+  const index = state.segments.findIndex(seg => t >= seg.start && t < seg.end);
+  if (index >= 0) toggleSegment(index);
+  else seekFromTimeline(e);
 }
 
 // ✂ Cut here — split segment at current playhead
@@ -934,12 +986,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const idx = state.segments.findIndex(s => t > s.start && t < s.end);
       if (idx === -1) { showToast('No segment at the current playhead position.'); return; }
       const seg = state.segments[idx];
-      const left  = { start: seg.start, end: t,       reason: seg.reason, confidence: seg.confidence, keep: seg.keep };
-      const right = { start: t,         end: seg.end, reason: seg.reason, confidence: seg.confidence, keep: seg.keep };
-      state.segments.splice(idx, 1, left, right);
-      renderTimeline();
-      renderSegmentList();
-      buildFfmpegBlock();
+      rememberEdit(timelineSnapshot());
+      state.segments.splice(idx, 1, { ...seg, end: t }, { ...seg, start: t });
+      refreshEdit();
       showToast('Cut added at ' + t.toFixed(2) + 's');
     });
   }
@@ -989,11 +1038,7 @@ function renderSegmentList() {
   // Toggle buttons
   segmentList.querySelectorAll('.seg-toggle').forEach(btn => {
     btn.addEventListener('click', () => {
-      const idx = parseInt(btn.dataset.idx, 10);
-      state.segments[idx].keep = !state.segments[idx].keep;
-      renderSegmentList();
-      drawTimeline();
-      buildFfmpegBlock();
+      toggleSegment(Number(btn.dataset.idx));
     });
   });
 }

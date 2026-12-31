@@ -24,6 +24,7 @@ def check(page, root):
         fixture(video, pattern=pattern)
         page.set_input_files("#file-input", video)
         page.wait_for_function("state.duration === 4 && timelineCanvas.width > 0")
+        assert page.is_disabled("#btn-undo")
         assert page.inner_text("#key-toggle") == "Show I-frames"
         page.click("#key-toggle")
         page.wait_for_function("keyTimes !== null")
@@ -42,6 +43,28 @@ def check(page, root):
         page.mouse.move(box["x"] + box["width"]/2, box["y"] + 20, steps=5)
         page.mouse.up()
         assert page.evaluate("state.segments[0].keep")
+        assert page.is_disabled("#btn-undo")
+        page.click("#btn-cut-here")
+        page.click("#btn-cut-here")  # duplicate cut should not use an undo step
+        page.locator(".seg-toggle").last.click()
+        before = page.evaluate("state.segments")
+        assert len(before) == 2 and not before[1]["keep"]
+        canvas.click(position={"x": 12, "y": 12})
+        assert page.evaluate("buildKeepList()") == []
+        page.keyboard.press("Control+z")
+        assert page.evaluate("state.segments") == before
+        page.click("#deep-analyze-btn")
+        page.wait_for_function("!state.analyzing")
+        assert page.evaluate("state.segments") != before
+        page.click("#btn-undo")
+        assert page.evaluate("state.segments") == before
+        assert page.locator(".seg-toggle").last.inner_text() == "Remove"
+        assert "Segment 1" in page.inner_text("#ffmpeg-code-block")
+        page.keyboard.press("Meta+z")
+        assert page.evaluate("buildKeepList()") == [{"start": 0, "end": 4}]
+        page.click("#btn-undo")
+        assert page.locator(".seg-toggle").count() == 1
+        assert page.is_disabled("#btn-undo")
         page.click("#analyze-btn")
         page.wait_for_function("!state.analyzing")
         status = page.inner_text("#analysis-status")
@@ -97,6 +120,9 @@ def check(page, root):
     assert "Analysis failed" in page.inner_text("#analysis-status")
     assert page.evaluate("buildKeepList()") == [{"start": 2.5, "end": 3}]
     assert canvas.is_visible() and page.is_enabled("#analyze-btn")
+    page.click("#btn-undo")
+    assert page.evaluate("buildKeepList()") == [
+        {"start": 0, "end": 1}, {"start": 2.5, "end": 3}]
     assert not errors, errors
 
 
