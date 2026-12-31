@@ -28,6 +28,7 @@ def check(browser, path, width, height):
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(Path('index.html').resolve().as_uri())
+    page.evaluate('window.showOpenFilePicker = undefined')
     with page.expect_file_chooser() as picker:
         page.tap('#browse-btn')
     picker.value.set_files(path)

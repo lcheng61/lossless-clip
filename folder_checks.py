@@ -22,6 +22,7 @@ def check(page, root):
     (source / 'notes.txt').write_text('ignore')
     (source / 'sub').mkdir()
     fixture(source / 'sub/clip2.mp4')
+    page.evaluate('window.showDirectoryPicker = undefined')
     with page.expect_file_chooser() as picker:
         page.click('#open-folder')
     picker.value.set_files(source)
@@ -29,6 +30,30 @@ def check(page, root):
     assert page.locator('#video-list option').count() == 3
     assert page.text_content('#file-name-label') == 'clip2.mp4'
     assert page.is_disabled('#previous-video')
+    page.evaluate("""() => {
+      window.localFile = state.videoFile;
+      window.showOpenFilePicker = async () => [{getFile: async () => localFile}];
+    }""")
+    page.click('#browse-btn')
+    page.wait_for_function("batch.length === 1 && keyTimes !== null")
+    page.evaluate("""async () => {
+      const root = await navigator.storage.getDirectory();
+      const source = await root.getDirectoryHandle('camera', {create:true});
+      const sub = await source.getDirectoryHandle('sub', {create:true});
+      for (const [dir, name] of [[source,'clip2.mp4'], [source,'clip10.mp4'], [sub,'clip2.mp4']]) {
+        const handle = await dir.getFileHandle(name, {create:true});
+        const writer = await handle.createWritable();
+        await writer.write(localFile);
+        await writer.close();
+      }
+      window.showDirectoryPicker = async ({mode}) => {
+        if (mode !== 'read') throw Error('Source must be read-only');
+        return source;
+      };
+    }""")
+    page.click('#open-folder')
+    page.wait_for_function("batch.length === 3 && keyTimes !== null")
+    assert page.locator('#video-list option').last.text_content() == 'camera/sub/clip2.mp4'
     page.evaluate("""() => {
       rawSegs.push({start:1, end:3, reason:'manual', confidence:1});
       mergeSegments(); refreshEdit();

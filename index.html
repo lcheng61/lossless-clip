@@ -54,7 +54,7 @@
     padding: 20px;
   }
 
-  /* ── Upload zone ── */
+  /* ── Local files ── */
   #drop-zone {
     border: 2px dashed var(--border);
     border-radius: var(--radius);
@@ -242,7 +242,6 @@
   #file-name-label { overflow-wrap: anywhere; }
   #key-status:empty { display: none; }
   #clean-play { margin-top: 10px; }
-  .touch-only { display: none; }
   @media (any-pointer: coarse), (max-width: 700px) {
     :root { --muted: #aaaab4; }
     body { -webkit-text-size-adjust: 100%; }
@@ -256,7 +255,6 @@
     header p { font-size: 13px; }
     #drop-zone { padding: 10px 14px; gap: 10px; }
     #drop-zone .desktop-only { display: none; }
-    .touch-only { display: inline; }
     #browse-btn { font-size: 16px; font-weight: 600; text-decoration: none; }
     .card, .video-panel, .analysis-panel {
       background: var(--surface); padding: 12px; border: 1px solid var(--border);
@@ -336,16 +334,15 @@
     <p>Edit and export MP4 locally · No installation required</p>
   </header>
 
-  <!-- ── Upload ── -->
+  <!-- ── Open local media ── -->
   <div id="drop-zone" role="button" tabindex="0" aria-label="Open a local video">
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-      <polyline points="17 8 12 3 7 8"/>
-      <line x1="12" y1="3" x2="12" y2="15"/>
+    <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+      <rect x="2" y="4" width="20" height="16" rx="3"/>
+      <path d="M10 8.5 15.5 12 10 15.5Z"/>
     </svg>
     <div>
-      <p><span class="desktop-only"><strong>Drop a video here</strong> or </span><button class="btn-link" id="browse-btn"><span class="desktop-only">browse to open</span><span class="touch-only">Open a video</span></button></p>
-      <p style="font-size:11px;margin-top:2px">MP4 or MOV · H.264 or HEVC · stays on your device</p>
+      <p><button class="btn-link" id="browse-btn">Open local video</button><span class="desktop-only"> or drop videos here</span></p>
+      <p style="font-size:12px;margin-top:2px">MP4 or MOV · Videos stay on your device.</p>
     </div>
     <input type="file" id="file-input" accept="video/*" multiple>
   </div>
@@ -353,6 +350,7 @@
   <div class="folder-row">
     <input type="file" id="folder-input" webkitdirectory multiple hidden>
     <button class="btn btn-ghost" id="open-folder">Open source folder</button>
+    <span class="label" id="source-note" role="status"></span>
     <div id="batch-controls" class="folder-row" hidden>
       <select id="video-list" aria-label="Choose a video"></select>
       <button id="previous-video" class="btn btn-ghost">Previous</button>
@@ -503,7 +501,6 @@ const state = {
 // ============================================================
 const dropZone      = document.getElementById('drop-zone');
 const fileInput     = document.getElementById('file-input');
-const browseBtn     = document.getElementById('browse-btn');
 const previewSec    = document.getElementById('preview-section');
 const previewVideo  = document.getElementById('preview-video');
 const fileNameLabel = document.getElementById('file-name-label');
@@ -534,11 +531,30 @@ function showToast(msg, duration = 2500) {
 }
 
 // ============================================================
-// Upload / drag-drop
+// Open local files / drag-drop
 // ============================================================
-browseBtn.addEventListener('click', () => fileInput.click());
-dropZone.addEventListener('click', (e) => { if (!browseBtn.contains(e.target) && e.target !== fileInput) fileInput.click(); });
-dropZone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
+async function openLocalVideo() {
+  if (!canSwitchVideo()) return;
+  if (!window.showOpenFilePicker) return fileInput.click();
+  try {
+    const handles = await window.showOpenFilePicker({
+      id: 'clip-source', multiple: true,
+      types: [{description: 'Videos', accept: {'video/*': ['.mp4', '.mov', '.m4v']}}],
+    });
+    openVideos(await Promise.all(handles.map(handle => handle.getFile())));
+  } catch (error) {
+    if (error.name !== 'AbortError') showToast('Could not open video. ' + error.message);
+  }
+}
+dropZone.addEventListener('click', e => {
+  if (e.target !== fileInput) openLocalVideo();
+});
+dropZone.addEventListener('keydown', e => {
+  if (e.target === dropZone && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    openLocalVideo();
+  }
+});
 
 dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
 dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
@@ -559,6 +575,12 @@ const batchControls = document.getElementById('batch-controls');
 const previousVideo = document.getElementById('previous-video');
 const nextVideo = document.getElementById('next-video');
 const drafts = new WeakMap();
+const relativePaths = new WeakMap();
+const sourceNote = document.getElementById('source-note');
+const folderHint = !window.showDirectoryPicker && 'webkitdirectory' in folderInput
+  ? 'Your browser may say “Upload”. Files are only opened locally.'
+  : 'Local access only · No video upload.';
+sourceNote.textContent = folderHint;
 let batch = [];
 
 function canSwitchVideo() {
@@ -586,7 +608,7 @@ function openVideos(files, folder = false) {
     ? /\.(mp4|mov|m4v)$/i.test(file.name) && !file.name.startsWith('.')
     : file.type.startsWith('video/') || /\.(mp4|mov|m4v)$/i.test(file.name));
   if (!items.length) return showToast('No MP4 or MOV videos found.');
-  const label = file => file.webkitRelativePath || file.name;
+  const label = file => relativePaths.get(file) || file.webkitRelativePath || file.name;
   const order = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
   batch = items.sort((a, b) => order.compare(label(a), label(b)));
   playlist.replaceChildren();
@@ -595,13 +617,41 @@ function openVideos(files, folder = false) {
   selectVideo(0);
 }
 
-if (!('webkitdirectory' in folderInput)) {
+async function collectVideos(directory, path, files) {
+  for await (const entry of directory.values()) {
+    if (entry.name.startsWith('.')) continue;
+    const label = path + '/' + entry.name;
+    if (entry.kind === 'directory') {
+      await collectVideos(entry, label, files);
+    } else if (/\.(mp4|mov|m4v)$/i.test(entry.name)) {
+      const file = await entry.getFile();
+      relativePaths.set(file, label);
+      files.push(file);
+    }
+  }
+}
+
+if (!window.showDirectoryPicker && !('webkitdirectory' in folderInput)) {
   folderInput.removeAttribute('webkitdirectory');
   folderInput.accept = 'video/*';
   openFolder.textContent = 'Open multiple videos';
 }
-openFolder.addEventListener('click', () => {
-  if (canSwitchVideo()) folderInput.click();
+openFolder.addEventListener('click', async () => {
+  if (!canSwitchVideo()) return;
+  if (!window.showDirectoryPicker) return folderInput.click();
+  try {
+    const folder = await window.showDirectoryPicker({id: 'clip-source', mode: 'read'});
+    openFolder.disabled = true;
+    sourceNote.textContent = 'Reading local folder…';
+    const files = [];
+    await collectVideos(folder, folder.name, files);
+    openVideos(files, true);
+  } catch (error) {
+    if (error.name !== 'AbortError') showToast('Could not open folder. ' + error.message);
+  } finally {
+    openFolder.disabled = false;
+    sourceNote.textContent = folderHint;
+  }
 });
 folderInput.addEventListener('change', () => {
   if (folderInput.files.length) openVideos(folderInput.files, true);

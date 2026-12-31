@@ -16,7 +16,7 @@
 
 ## Work through a folder
 
-1. Choose **Open source folder**. The editor lists MP4, MOV and M4V files, including subfolders, in natural filename order. The first video opens automatically. You can also select several files in the regular file picker.
+1. Choose **Open source folder**. The editor requests read-only access where supported. Some browsers label the fallback folder prompt “Upload”. The editor reads the selected files locally and does not send them to a server. The editor lists MP4, MOV and M4V files, including subfolders, in natural filename order. The first video opens automatically. You can also select several files in the regular file picker.
 2. Use the video menu or **Previous** and **Next** to switch clips. Each video keeps its own timeline selections while you work through the current list. Undo and redo history resets when switching. Save a cut list before replacing the batch or reloading the page.
 3. Under **Export**, choose **Choose export folder** and grant write access. Each MP4 export saves the current video directly there. For example, exporting `clip.mp4` twice creates `clip_cut.mp4` and `clip_cut (2).mp4`. This also avoids collisions between matching names in different subfolders.
 4. Finish the export, then move to the next clip. You choose what to edit and export for each file. **Change export folder** selects another destination and **Ask each time** restores individual save prompts. Downloading `cuts.json` still requires confirmation.
@@ -64,7 +64,7 @@ If the model cannot flag a frame, the standard blur check still runs. The model 
 
 ### iPhone and iPad
 
-Tap **Open a video**. Drag horizontally to preview frames without making edits. Lift your finger to leave the preview paused, or swipe vertically to scroll the page. You can scrub between the first and second taps without losing the start point. Tap a red region to restore it. Rotate to landscape for a side-by-side preview and timeline when there is enough space.
+Tap **Open local video**. Drag horizontally to preview frames without making edits. Lift your finger to leave the preview paused, or swipe vertically to scroll the page. You can scrub between the first and second taps without losing the start point. Tap a red region to restore it. Rotate to landscape for a side-by-side preview and timeline when there is enough space.
 
 ### Browser export
 
