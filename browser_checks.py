@@ -25,11 +25,11 @@ def check(page, root):
         page.set_input_files("#file-input", video)
         page.wait_for_function("state.duration === 4 && timelineCanvas.width > 0")
         assert page.is_disabled("#btn-undo")
-        assert page.inner_text("#key-toggle") == "Show I-frames"
+        assert page.inner_text("#key-toggle") == "Show Key Frames"
         page.click("#key-toggle")
         page.wait_for_function("keyTimes !== null")
         assert page.evaluate("keyTimes") == [0, .5, 1, 1.5, 2, 2.5, 3, 3.5]
-        assert page.inner_text("#key-toggle") == "Hide I-frames"
+        assert page.inner_text("#key-toggle") == "Hide Key Frames"
         pixel = "timelineCanvas.getContext('2d').getImageData(Math.floor(timelineCanvas.width/4)+1,5,1,1).data[2]"
         assert page.evaluate(pixel) == 176
         page.click("#key-toggle")

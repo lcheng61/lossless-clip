@@ -22,7 +22,7 @@ Open a video in the browser UI, click **Analyze**, review the AI-flagged segment
 
 ### I-frame markers
 
-Manual selections and analysis suggestions snap to keyframes even when the overlay is hidden. Suggestions whose endpoints snap to the same boundary are skipped. Click **Show I-frames** to display blue ticks at the video track’s seekable sync samples. Click **Hide I-frames** to remove the overlay without changing your edits. Ticks can overlap on long clips. The local reader supports ordinary non-fragmented MP4/MOV files with simple edit lists. An intra-coded picture that is not marked as a random access point does not get a tick.
+Manual selections and analysis suggestions snap to keyframes even when the overlay is hidden. Suggestions whose endpoints snap to the same boundary are skipped. Click **Show Key Frames** to display blue ticks at the video track’s seekable sync samples. Click **Hide Key Frames** to remove the overlay without changing your edits. Ticks can overlap on long clips. The local reader supports ordinary non-fragmented MP4/MOV files with simple edit lists. An intra-coded picture that is not marked as a random access point does not get a tick.
 
 ### Smart Cut
 

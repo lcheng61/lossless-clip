@@ -277,7 +277,7 @@
           <div class="legend-item"><div class="legend-dot" style="background:var(--warn); width:4px; height:14px; border-radius:1px;"></div> Scene change</div>
           <div class="legend-item"><div class="legend-dot" style="background:#fff; width:2px; height:14px; border-radius:1px;"></div> Playhead</div>
         </div>
-        <button id="key-toggle" class="btn btn-ghost" aria-pressed="false">Show I-frames</button>
+        <button id="key-toggle" class="btn btn-ghost" aria-pressed="false">Show Key Frames</button>
         <span id="key-status" role="status" class="label"></span>
         <button class="btn btn-ghost" id="btn-undo" disabled
                 aria-keyshortcuts="Meta+Z Control+Z" title="Undo timeline edit (⌘Z or Ctrl+Z)">↶ Undo</button>
@@ -412,7 +412,7 @@ const keyStatus = document.getElementById('key-status');
 let keyTimes = null;
 function showKeys(show) {
   keyToggle.setAttribute('aria-pressed', String(show));
-  keyToggle.textContent = show ? 'Hide I-frames' : 'Show I-frames';
+  keyToggle.textContent = show ? 'Hide Key Frames' : 'Show Key Frames';
   keyStatus.textContent = show ? `Blue ticks · ${keyTimes.length} seekable keyframes` : '';
 }
 
